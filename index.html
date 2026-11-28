@@ -178,7 +178,7 @@
 
 <!-- MODAL EDITAR RESERVA -->
 <div class="modal-overlay" id="modal-edit">
-  <div class="modal">
+  <div class="modal" style="max-width:760px">
     <div class="modal-title"><i class="ti ti-pencil"></i> Editar reserva</div>
     <div class="modal-sub" id="modal-edit-sub"></div>
     <div class="form-grid">
@@ -204,52 +204,8 @@
         </select>
       </div>
     </div>
-    <!-- PANEL ABONO -->
-    <div id="edit-abono-panel" style="display:none;background:var(--blue-bg);border:1px solid #B8D4E8;border-radius:var(--radius-sm);padding:14px;margin-top:4px;">
-      <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;color:var(--blue);margin-bottom:10px;">💰 Detalle del abono</div>
-      <div class="form-grid">
-        <div class="form-group">
-          <label>Valor abonado (COP)</label>
-          <input type="number" id="edit-abono-valor" placeholder="0" oninput="calcDistribAbono()">
-        </div>
-        <div class="form-group">
-          <label>Comisión BOLD sobre abono (COP) <span style="color:var(--text-3);font-weight:400">— si pagó con TC</span></label>
-          <input type="number" id="edit-abono-bold" placeholder="0" oninput="calcDistribAbono()">
-        </div>
-      </div>
-      <!-- Fee resort solo para M1 semana Nicolás -->
-      <div id="edit-abono-fee-resort-box" style="display:none;">
-        <div class="form-grid">
-          <div class="form-group">
-            <label>Fee resort (temporada)</label>
-            <select id="edit-abono-fee-tipo" onchange="onAbonoFeeTipoChange()">
-              <option value="80000">Temporada baja — $80.000/pers/noche</option>
-              <option value="100000">Temporada alta — $100.000/pers/noche</option>
-              <option value="otro">Otro valor...</option>
-            </select>
-          </div>
-          <div class="form-group" id="edit-abono-fee-custom-box" style="display:none;">
-            <label>Fee resort personalizado (COP/pers/noche)</label>
-            <input type="number" id="edit-abono-fee-custom" placeholder="0" oninput="calcDistribAbono()">
-          </div>
-          <div class="form-group">
-            <label>Fee resort total calculado</label>
-            <input type="text" id="edit-abono-fee-total" readonly style="background:var(--bg);color:var(--orange);font-weight:600;">
-          </div>
-        </div>
-      </div>
-      <div id="edit-abono-distrib" style="display:none;font-size:12px;margin-top:8px;">
-        <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-3);margin-bottom:6px;">Distribución del abono</div>
-        <div id="edit-abono-detalle" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;"></div>
-        <div style="margin-top:10px;padding-top:10px;border-top:1px solid #B8D4E8;">
-          <div style="display:flex;justify-content:space-between;">
-            <span style="font-size:12px;color:var(--text-2);">Saldo pendiente total</span>
-            <span id="edit-abono-saldo" style="font-weight:600;color:var(--orange);">—</span>
-          </div>
-          <div id="edit-abono-saldo-distrib" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:6px;font-size:11px;color:var(--text-3);"></div>
-        </div>
-      </div>
-    </div>
+    <!-- PANEL ABONOS Y PAGOS -->
+    <div id="edit-abono-panel" style="display:none;background:var(--blue-bg);border:1px solid #B8D4E8;border-radius:var(--radius-sm);padding:14px;margin-top:4px;"></div>
     <div style="display:flex;gap:8px;margin-top:20px;justify-content:space-between;">
       <div style="display:flex;gap:8px;">
         <button class="btn btn-primary" id="btn-edit-guardar" onclick="guardarEdicion()"><i class="ti ti-check"></i> Guardar cambios</button>
@@ -1249,6 +1205,7 @@ async function loadReservas(){
     todasReservas=todasRaw.filter(r=>!r.cancelada); // sin filtro de rol, para calendario
     reservas=filtrarPorRol(todasReservas);
     try{naioMovs=(await supaFetch('/rest/v1/naio_movimientos?select=*&order=created_at.asc'))||[];}catch(e2){naioMovs=[];}
+    await loadAbonos();
     document.getElementById('conn-status').innerHTML='<div class="conn-badge conn-ok"><i class="ti ti-circle-check"></i> Conectado — Sapema</div>';
     if(currentUser.rol==='contadora'){
       showSection('contabilidad',document.getElementById('nav-contabilidad'));
@@ -2002,12 +1959,7 @@ async function cambiarEstado(id, nuevoEstado){
 }
 
 
-function onEditEstadoChange(){
-  const estado=document.getElementById('edit-estado').value;
-  const panel=document.getElementById('edit-abono-panel');
-  panel.style.display=estado==='abono'?'block':'none';
-  if(estado==='abono') calcDistribAbono();
-}
+function onEditEstadoChange(){renderLibro();}
 
 function getAbonoFeeResort(r){
   // Fee resort para M1 semana Nico
@@ -2149,23 +2101,7 @@ function abrirEdicion(id){
   // Mostrar botón Naio solo en M1 y L3
   const btnNaio=document.getElementById('btn-notificar-naio');
   if(btnNaio) btnNaio.style.display=(r.prop==='M1'||r.prop==='L3')?'':'none';
-  // Mostrar panel abono si ya tiene abono
-  const panelA=document.getElementById('edit-abono-panel');
-  const inputA=document.getElementById('edit-abono-valor');
-  if(r.estado_pago==='abono'){
-    panelA.style.display='block';
-    inputA.value=r.abono||'';
-    document.getElementById('edit-abono-bold').value=r.abono_bold||'';
-    // Mostrar fee resort si es M1 Nico
-    const esNicoOpen=r.prop==='M1'&&r.semana==='Nico';
-    document.getElementById('edit-abono-fee-resort-box').style.display=esNicoOpen?'block':'none';
-    calcDistribAbono();
-  } else {
-    panelA.style.display='none';
-    inputA.value='';
-    document.getElementById('edit-abono-bold').value='';
-    document.getElementById('edit-abono-fee-resort-box').style.display='none';
-  }
+  renderLibro();
   document.getElementById('modal-edit').classList.add('open');
 }
 
@@ -2184,11 +2120,7 @@ async function guardarEdicion(){
   const btn=document.getElementById('btn-edit-guardar');
   btn.disabled=true;btn.innerHTML='<i class="ti ti-loader"></i> Guardando...';
   try{
-    const abonoVal=estado==='abono'?(parseFloat(document.getElementById('edit-abono-valor').value)||0):null;
-    const abonoBoldVal=estado==='abono'?(parseFloat(document.getElementById('edit-abono-bold').value)||0):null;
-    const saldoPend=abonoVal!==null?Math.max(0,neto-abonoVal):null;
     const patchData={entrada,salida,huesped,personas,bruto,comision,comision_pasarela:bold,neto,noches,estado_pago:estado};
-    if(abonoVal!==null){patchData.abono=abonoVal;patchData.abono_bold=abonoBoldVal;patchData.saldo_pendiente=saldoPend;}
     await supaFetch(`/rest/v1/reservas?id=eq.${editandoId}`,{method:'PATCH',body:JSON.stringify(patchData)});
     try{
       const ant=window._editandoReserva;
@@ -2197,6 +2129,11 @@ async function guardarEdicion(){
         await registrarMovNaio('modificacion',{id:ant.id,prop:ant.prop,huesped,entrada,salida,noches,personas,codigo:ant.naio_codigo},'Antes: '+fd(ant.entrada)+' al '+fd(ant.salida)+' · '+(ant.huesped||'')+' · '+(ant.personas||0)+' pers.');
       }
     }catch(e4){}
+    try{
+      const idEd=editandoId;await loadReservas();
+      const rr=todasReservas.find(x=>x.id===idEd);
+      if(rr&&libroReserva(rr).abonos.length)await syncAbonosLegacy(rr);
+    }catch(e5){}
     cerrarModalEdit();await loadReservas();renderHistorial();
   }catch(err){showMsg('edit-msg','Error: '+err.message,'danger');}
   finally{btn.disabled=false;btn.innerHTML='<i class="ti ti-check"></i> Guardar cambios';}
@@ -2583,7 +2520,7 @@ function renderHistorial(){
         </td>
         <td style="white-space:nowrap"><div style="display:flex;gap:3px;align-items:center">${editar}${liquidar}</div></td>
       </tr>`+
-      (r.estado_pago==='abono'&&r.abono?`<tr id="abono-row-${r.id}" style="display:none;"><td colspan="10" style="padding:0;border-top:none;"><div style="background:var(--blue-bg);border:1px solid #B8D4E8;border-radius:var(--radius-sm);margin:0 8px 8px;padding:10px 14px;font-size:12px;"><span style="color:var(--text-3)">💰 Abonado: </span><strong>${fmt(r.abono)}</strong><span style="color:var(--text-3);margin-left:16px;">⏳ Saldo pendiente: </span><strong style="color:var(--orange)">${fmt(r.saldo_pendiente||0)}</strong></div></td></tr>`:'');
+      (r.estado_pago==='abono'&&r.abono?`<tr id="abono-row-${r.id}" style="display:none;"><td colspan="10" style="padding:0;border-top:none;"><div style="background:var(--blue-bg);border:1px solid #B8D4E8;border-radius:var(--radius-sm);margin:0 8px 8px;padding:10px 14px;font-size:12px;">${(()=>{const L=libroReserva(r);return `<span style="color:var(--text-3)">💰 Abonado: </span><strong>${fmt(L.totalAbonado||r.abono)}</strong><span style="color:var(--text-3);margin-left:16px;">⏳ Falta por cobrar al huésped: </span><strong style="color:var(--orange)">${fmt(L.abonos.length?L.faltaHuesped:Math.max(0,(r.bruto||0)-(r.abono||0)))}</strong><span style="color:var(--text-3);margin-left:16px;">${L.abonos.length} abono(s) · detalle en el lápiz</span>`;})()}</div></td></tr>`:'');
     }).join('')+'</tbody></table></div>';
 }
 
@@ -3580,6 +3517,214 @@ function enviarMovNaioAhora(id){
       try{await supaFetch('/rest/v1/naio_movimientos?id=eq.'+id,{method:'PATCH',body:JSON.stringify({enviado_at:new Date().toISOString()})});await loadReservas();if(document.getElementById('section-naio').classList.contains('active'))renderNaio();}catch(e){alert('Error: '+e.message);}
     }
   },1500);
+}
+
+
+// ══ ABONOS Y PAGOS A SOCIOS (libro por reserva) ══════════════════════════════
+let abonosAll=[],pagosAll=[];
+const numL=v=>parseFloat(v)||0;
+const hoyL=()=>new Date().toLocaleDateString('en-CA');
+async function loadAbonos(){
+  try{
+    abonosAll=(await supaFetch('/rest/v1/reserva_abonos?select=*&order=fecha.asc,created_at.asc'))||[];
+    pagosAll=(await supaFetch('/rest/v1/reserva_pagos?select=*&order=fecha.asc,created_at.asc'))||[];
+  }catch(e){}
+}
+// Registros que forman una misma reserva (cruzadas Nico + bolsa)
+function grupoReserva(r){
+  if(!r.huesped||r.huesped.startsWith('BOLSA OXO')||!r.entrada)return [r];
+  const rS=r.salida||r.entrada;
+  const g=todasReservas.filter(x=>x.prop===r.prop&&x.huesped===r.huesped&&x.estado_pago!=='no_paga'&&x.entrada&&x.entrada<=rS&&(x.salida||x.entrada)>=r.entrada);
+  return g.some(x=>x.id===r.id)?g:[r];
+}
+function nomBenef(n){
+  if(/^Comisi[oó]n plataforma/i.test(n))return 'Comisión plataforma (reserva)';
+  if(/^Fee resort/i.test(n))return 'Fee resort (hotel)';
+  if(/^Admon/i.test(n))return 'Admon Sergio (10%)';
+  if(/^Fee comercial/i.test(n))return n;
+  return n.replace(/\s*\(.*\)\s*$/,'');
+}
+function libroReserva(r){
+  const grupo=grupoReserva(r),ids=grupo.map(x=>x.id);
+  const abonos=abonosAll.filter(a=>ids.includes(a.reserva_id));
+  const pagos=pagosAll.filter(p=>ids.includes(p.reserva_id));
+  const totalBruto=grupo.reduce((s,x)=>s+numL(x.bruto),0);
+  const totalComision=grupo.reduce((s,x)=>s+numL(x.comision),0);
+  const totalAbonado=abonos.reduce((s,a)=>s+numL(a.valor),0);
+  const boldAbonos=abonos.reduce((s,a)=>s+numL(a.bold),0);
+  const abiertas=grupo.filter(x=>x.estado_pago!=='pagado').sort((a,b)=>numL(b.bruto)-numL(a.bruto));
+  const ancla=abiertas[0]||null;
+  const oblig={};let boldTotal=0;
+  grupo.forEach(x=>{
+    let rc=x;
+    if(ancla&&x.id===ancla.id&&boldAbonos>0)rc={...x,comision_pasarela:boldAbonos,neto:numL(x.bruto)-numL(x.comision)-boldAbonos};
+    boldTotal+=numL(rc.comision_pasarela);
+    getDistrib(rc).forEach(d=>{
+      if(/BOLD/i.test(d.n))return;
+      const v=d.t==='ingreso'?numL(d.v):Math.abs(numL(d.v));
+      if(v<0.5)return;
+      const k=nomBenef(d.n);oblig[k]=(oblig[k]||0)+v;
+    });
+  });
+  const pagadoPor={};pagos.forEach(p=>{pagadoPor[p.beneficiario]=(pagadoPor[p.beneficiario]||0)+numL(p.valor);});
+  const totalPagado=pagos.reduce((s,p)=>s+numL(p.valor),0);
+  const benefs=[...new Set([...Object.keys(oblig),...Object.keys(pagadoPor)])];
+  return {grupo,ancla,abonos,pagos,totalBruto,totalComision,totalAbonado,boldAbonos,boldTotal,oblig,pagadoPor,totalPagado,benefs,
+    faltaHuesped:Math.max(0,totalBruto-totalAbonado),enCaja:totalAbonado-boldAbonos-totalPagado};
+}
+
+function renderLibro(){
+  const panel=document.getElementById('edit-abono-panel');if(!panel)return;
+  const r=todasReservas.find(x=>x.id===editandoId)||window._editandoReserva;
+  const estadoSel=document.getElementById('edit-estado').value;
+  if(!r||estadoSel==='no_paga'||(r.huesped||'').startsWith('BOLSA OXO')){panel.style.display='none';panel.innerHTML='';return;}
+  const L=libroReserva(r);
+  panel.style.display='block';
+  const tit=t=>`<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;color:var(--blue);margin:14px 0 8px;">${t}</div>`;
+  const kpi=(l,v,c)=>`<div style="background:#fff;border:1px solid #D6E6F2;border-radius:8px;padding:8px 10px"><div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:0.4px">${l}</div><div style="font-family:'DM Mono',monospace;font-weight:600;font-size:14px;color:${c||'var(--text)'}">${v}</div></div>`;
+  const inp='font-size:12px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;width:100%;box-sizing:border-box;background:#fff';
+  let h='<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;color:var(--blue);margin-bottom:8px;">💰 Abonos y pagos a socios</div>';
+  if(L.grupo.length>1)h+=`<div style="font-size:11px;color:var(--text-2);margin-bottom:8px">Reserva cruzada: este libro suma los ${L.grupo.length} registros de ${escN(r.huesped)} (${L.grupo.map(x=>(x.semana==='Nico'?'Nico':(x.semana||x.prop))+' '+fmt(x.bruto)).join(' + ')}).</div>`;
+  h+='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">'+kpi('Valor total reserva',fmt(L.totalBruto))+kpi('Total abonado',fmt(L.totalAbonado),'var(--blue)')+kpi('Falta por cobrar al huésped',fmt(L.faltaHuesped),L.faltaHuesped>0?'var(--orange)':'var(--green)')+'</div>';
+  if(L.abonos.length&&L.faltaHuesped<=0){
+    const ab=L.grupo.find(x=>x.estado_pago!=='pagado');
+    h+=`<div style="margin-top:8px;background:#E6F4EA;color:#1E7B34;border-radius:8px;padding:8px 10px;font-size:12px">El huésped ya pagó todo.${ab?` <button class="btn btn-success btn-sm" style="margin-left:6px" onclick="const i='${ab.id}';cerrarModalEdit();abrirLiquidacion(i)">Liquidar reserva</button>`:''}</div>`;
+  }
+  // Abonos
+  h+=tit('Abonos recibidos');
+  if(!L.abonos.length)h+='<div style="font-size:12px;color:var(--text-3)">Aún no hay abonos registrados.</div>';
+  let acum=0;
+  L.abonos.forEach((a,i)=>{
+    const v=numL(a.valor),bd=numL(a.bold);acum+=v;
+    const prop=L.totalBruto>0?v/L.totalBruto:0;
+    const plat=L.totalComision*prop;
+    let filas='';
+    if(bd>0)filas+=`<div>Comisión BOLD</div><div style="text-align:right;color:var(--red)">-${fmt(bd)}</div>`;
+    L.benefs.filter(k=>L.oblig[k]).forEach(k=>{filas+=`<div>${escN(k)}</div><div style="text-align:right;font-family:'DM Mono',monospace">${fmt(L.oblig[k]*prop)}</div>`;});
+    h+=`<div style="background:#fff;border:1px solid #D6E6F2;border-radius:8px;padding:10px 12px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div><strong>Abono ${i+1}</strong> <span style="color:var(--text-3);font-size:12px">· ${fdN(a.fecha)}</span></div>
+        <div style="display:flex;align-items:center;gap:8px"><strong style="font-family:'DM Mono',monospace">${fmt(v)}</strong><button onclick="borrarAbono('${a.id}')" title="Eliminar abono" style="border:none;background:none;color:var(--red);cursor:pointer;font-size:14px"><i class="ti ti-trash"></i></button></div>
+      </div>
+      ${a.nota?`<div style="font-size:11px;color:var(--text-3)">${escN(a.nota)}</div>`:''}
+      <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:0.4px;margin-top:6px">De este abono le corresponde a cada uno (${(prop*100).toFixed(1)}% de la reserva)</div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:12px;margin-top:4px">${filas}</div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);border-top:1px dashed #D6E6F2;margin-top:6px;padding-top:4px"><span>Acumulado abonado: ${fmt(acum)}</span><span>Saldo del huésped después de este abono: ${fmt(Math.max(0,L.totalBruto-acum))}</span></div>
+    </div>`;
+  });
+  h+=`<div style="display:grid;grid-template-columns:130px 1fr 1fr;gap:6px;margin-top:6px">
+    <input type="date" id="lb-ab-fecha" value="${hoyL()}" style="${inp}">
+    <input type="number" id="lb-ab-valor" placeholder="Valor del abono" style="${inp}">
+    <input type="number" id="lb-ab-bold" placeholder="Comisión BOLD (si pagó con TC)" style="${inp}">
+  </div>
+  <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:6px">
+    <input type="text" id="lb-ab-nota" placeholder="Nota (opcional): comprobante, medio de pago" style="${inp}">
+    <button class="btn btn-blue btn-sm" id="lb-ab-btn" onclick="agregarAbono()"><i class="ti ti-plus"></i> Registrar abono</button>
+  </div>`;
+  // Cuadro por beneficiario
+  h+=tit('Cuánto va para cada uno');
+  const propAb=L.totalBruto>0?Math.min(1,L.totalAbonado/L.totalBruto):0;
+  h+='<div style="overflow-x:auto"><table style="width:100%;font-size:12px;background:#fff;border-radius:8px"><thead><tr><th style="text-align:left">Beneficiario</th><th style="text-align:right">Total reserva</th><th style="text-align:right">Según lo abonado</th><th style="text-align:right">Pagado</th><th style="text-align:right">Pendiente total</th></tr></thead><tbody>';
+  let tO=0;
+  L.benefs.forEach(k=>{const o=L.oblig[k]||0,pg=L.pagadoPor[k]||0,pe=o-pg;tO+=o;
+    h+=`<tr><td>${escN(k)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(o)}</td><td style="text-align:right;font-family:'DM Mono',monospace;color:var(--text-3)">${fmt(o*propAb)}</td><td style="text-align:right;font-family:'DM Mono',monospace;color:var(--green)">${fmt(pg)}</td><td style="text-align:right;font-family:'DM Mono',monospace;font-weight:600;color:${pe>0.5?'var(--orange)':pe<-0.5?'var(--red)':'var(--green)'}">${fmt(pe)}</td></tr>`;});
+  h+=`<tr style="font-weight:600;border-top:1px solid var(--border)"><td>Total</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(tO)}</td><td style="text-align:right;font-family:'DM Mono',monospace;color:var(--text-3)">${fmt(tO*propAb)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(L.totalPagado)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(tO-L.totalPagado)}</td></tr></tbody></table></div>`;
+  h+=`<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:6px"><span>${L.boldAbonos>0?'BOLD descontado: '+fmt(L.boldAbonos):''}</span><span>En caja sin repartir: <strong style="font-family:'DM Mono',monospace;color:${L.enCaja<-0.5?'var(--red)':'var(--text)'}">${fmt(L.enCaja)}</strong></span></div>`;
+  // Pagos
+  h+=tit('Pagos hechos');
+  if(!L.pagos.length)h+='<div style="font-size:12px;color:var(--text-3)">Aún no hay pagos registrados.</div>';
+  else h+='<table style="width:100%;font-size:12px;background:#fff;border-radius:8px"><tbody>'+L.pagos.map(p=>`<tr><td>${fdN(p.fecha)}</td><td>${escN(p.beneficiario)}${p.nota?' <span style="color:var(--text-3)">· '+escN(p.nota)+'</span>':''}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(p.valor)}</td><td style="width:24px"><button onclick="borrarPago('${p.id}')" title="Eliminar pago" style="border:none;background:none;color:var(--red);cursor:pointer"><i class="ti ti-trash"></i></button></td></tr>`).join('')+'</tbody></table>';
+  const opts=L.benefs.filter(k=>L.oblig[k]).map(k=>`<option value="${escN(k)}" data-pend="${Math.max(0,Math.round(Math.min((L.oblig[k]||0)-(L.pagadoPor[k]||0),L.enCaja)))}">${escN(k)}</option>`).join('');
+  h+=`<div style="display:grid;grid-template-columns:130px 1fr 1fr;gap:6px;margin-top:6px">
+    <input type="date" id="lb-pg-fecha" value="${hoyL()}" style="${inp}">
+    <select id="lb-pg-benef" onchange="onPagoBenefChange()" style="${inp}"><option value="">¿A quién le pagas?</option>${opts}</select>
+    <input type="number" id="lb-pg-valor" placeholder="Valor pagado" style="${inp}">
+  </div>
+  <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:6px">
+    <input type="text" id="lb-pg-nota" placeholder="Nota (opcional)" style="${inp}">
+    <button class="btn btn-success btn-sm" id="lb-pg-btn" onclick="agregarPago()"><i class="ti ti-send"></i> Registrar pago</button>
+  </div>
+  <div id="lb-msg" style="font-size:12px;color:var(--red);margin-top:6px"></div>`;
+  panel.innerHTML=h;
+}
+// Al escoger beneficiario, sugiere su pendiente total, sin pasarse de lo que hay en caja
+function onPagoBenefChange(){
+  const sel=document.getElementById('lb-pg-benef');const o=sel.options[sel.selectedIndex];
+  const v=o&&o.dataset.pend?parseFloat(o.dataset.pend):0;
+  document.getElementById('lb-pg-valor').value=v>0?v:'';
+}
+async function refrescarLibro(){
+  const id=editandoId;
+  await loadReservas();
+  const r=todasReservas.find(x=>x.id===id);
+  if(r){await syncAbonosLegacy(r);await loadReservas();}
+  editandoId=id;
+  const r2=todasReservas.find(x=>x.id===id);
+  if(r2){window._editandoReserva=r2;document.getElementById('edit-estado').value=r2.estado_pago||'pendiente';}
+  renderLibro();
+  try{if(document.getElementById('section-historial').classList.contains('active'))renderHistorial();}catch(e){}
+}
+// Mantiene abono / saldo / estado de cada registro al día con el libro
+async function syncAbonosLegacy(r){
+  const L=libroReserva(r);
+  const pag=L.grupo.filter(x=>x.estado_pago==='pagado');
+  let rem=Math.max(0,L.totalAbonado-pag.reduce((s,x)=>s+numL(x.bruto),0));
+  const ab=L.grupo.filter(x=>x.estado_pago!=='pagado').sort((a,b)=>numL(a.bruto)-numL(b.bruto));
+  for(const x of ab){
+    const a=Math.min(rem,numL(x.bruto));rem-=a;
+    const patch={};
+    let neto=numL(x.bruto)-numL(x.comision)-numL(x.comision_pasarela);
+    if(L.ancla&&x.id===L.ancla.id&&(L.boldAbonos>0||numL(x.abono_bold)>0)){
+      neto=numL(x.bruto)-numL(x.comision)-L.boldAbonos;
+      if(numL(x.comision_pasarela)!==L.boldAbonos)patch.comision_pasarela=L.boldAbonos;
+      if(numL(x.abono_bold)!==L.boldAbonos)patch.abono_bold=L.boldAbonos;
+      if(Math.abs(numL(x.neto)-neto)>0.5)patch.neto=round2(neto);
+    }
+    const est=a>0?'abono':(x.estado_pago==='abono'?'pendiente':x.estado_pago);
+    const saldo=a>0?Math.max(0,round2(neto-a)):null;
+    if(numL(x.abono)!==a)patch.abono=a>0?a:null;
+    if(numL(x.saldo_pendiente)!==numL(saldo))patch.saldo_pendiente=saldo;
+    if(est!==x.estado_pago)patch.estado_pago=est;
+    if(Object.keys(patch).length)await supaFetch('/rest/v1/reservas?id=eq.'+x.id,{method:'PATCH',body:JSON.stringify(patch)});
+  }
+}
+async function agregarAbono(){
+  const msg=document.getElementById('lb-msg');msg.textContent='';
+  const fecha=document.getElementById('lb-ab-fecha').value,valor=numL(document.getElementById('lb-ab-valor').value),bold=numL(document.getElementById('lb-ab-bold').value);
+  const nota=document.getElementById('lb-ab-nota').value.trim();
+  if(!fecha||valor<=0){msg.textContent='Ingresa la fecha y el valor del abono.';return;}
+  if(bold<0||bold>=valor){msg.textContent='La comisión BOLD debe ser menor que el abono.';return;}
+  const r=todasReservas.find(x=>x.id===editandoId);if(!r)return;
+  const L=libroReserva(r);
+  if(valor>L.faltaHuesped+0.5&&!confirm('Este abono ('+fmt(valor)+') es mayor que lo que le falta al huésped ('+fmt(L.faltaHuesped)+'). ¿Registrarlo de todas formas?'))return;
+  const btn=document.getElementById('lb-ab-btn');if(btn.disabled)return;btn.disabled=true;
+  try{
+    await supaFetch('/rest/v1/reserva_abonos',{method:'POST',body:JSON.stringify({reserva_id:(L.ancla||r).id,fecha,valor,bold,nota:nota||null})});
+    await refrescarLibro();
+  }catch(e){msg.textContent='Error: '+e.message;btn.disabled=false;}
+}
+async function borrarAbono(id){
+  if(!confirm('¿Eliminar este abono?'))return;
+  try{await supaFetch('/rest/v1/reserva_abonos?id=eq.'+id,{method:'DELETE'});await refrescarLibro();}catch(e){alert('Error: '+e.message);}
+}
+async function agregarPago(){
+  const msg=document.getElementById('lb-msg');msg.textContent='';
+  const fecha=document.getElementById('lb-pg-fecha').value,benef=document.getElementById('lb-pg-benef').value,valor=numL(document.getElementById('lb-pg-valor').value);
+  const nota=document.getElementById('lb-pg-nota').value.trim();
+  if(!fecha||!benef||valor<=0){msg.textContent='Escoge a quién le pagas y el valor.';return;}
+  const r=todasReservas.find(x=>x.id===editandoId);if(!r)return;
+  const L=libroReserva(r);
+  const pend=(L.oblig[benef]||0)-(L.pagadoPor[benef]||0);
+  if(valor>pend+0.5&&!confirm('Vas a pagar '+fmt(valor)+' y a '+benef+' solo le quedan pendientes '+fmt(pend)+'. ¿Registrarlo de todas formas?'))return;
+  const btn=document.getElementById('lb-pg-btn');if(btn.disabled)return;btn.disabled=true;
+  try{
+    await supaFetch('/rest/v1/reserva_pagos',{method:'POST',body:JSON.stringify({reserva_id:(L.ancla||r).id,fecha,beneficiario:benef,valor,nota:nota||null})});
+    await refrescarLibro();
+  }catch(e){msg.textContent='Error: '+e.message;btn.disabled=false;}
+}
+async function borrarPago(id){
+  if(!confirm('¿Eliminar este pago?'))return;
+  try{await supaFetch('/rest/v1/reserva_pagos?id=eq.'+id,{method:'DELETE'});await refrescarLibro();}catch(e){alert('Error: '+e.message);}
 }
 
 // ── INIT: restaurar sesión o mostrar login ────────────────────────────────────
