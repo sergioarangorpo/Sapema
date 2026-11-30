@@ -2325,6 +2325,7 @@ function renderChartSocios(){
     'Sergio Arango':0,'Juan David Bridge':0,'Nicolás Velásquez':0,
     'Alejandro Londoño':0,'Santiago Arango':0
   };
+  const detalle={};
   const avColors={
     'Sergio Arango':'#1A5276','Juan David Bridge':'#D35400',
     'Nicolás Velásquez':'#148F77','Alejandro Londoño':'#2D6A4F','Santiago Arango':'#7D3C98'
@@ -2335,9 +2336,18 @@ function renderChartSocios(){
     if(r.estado_pago==='no_paga') return;
     // Siempre calcular desde getDistrib para reflejar el periodo completo
     // (pagadas, pendientes y abonos)
+    // Misma regla que el módulo Liquidaciones: el admon 10% y el fee comercial cuentan para quien los recibe
     getDistrib(r).filter(d=>d.t==='ingreso'||d.t==='admon').forEach(d=>{
       Object.keys(socios).forEach(s=>{
-        if(d.n.includes(s.split(' ')[0])&&d.n.includes(s.split(' ')[1]))socios[s]+=d.v;
+        const esAdmonSergio=s==='Sergio Arango'&&d.t==='admon'&&/^Admon Sergio/.test(d.n);
+        if(!(esAdmonSergio||(d.n.includes(s.split(' ')[0])&&d.n.includes(s.split(' ')[1]))))return;
+        socios[s]+=d.v;
+        let concepto=d.t==='admon'?(/^Fee comercial/.test(d.n)?'Fee comercial (10%)':'Admon (10%)'):'Participación';
+        if(r.prop==='M1')concepto+=r.semana==='Nico'?' · semana Nico':' · bolsa';
+        const k=r.prop+'|'+concepto;
+        const det=(detalle[s]=detalle[s]||{});
+        const it=(det[k]=det[k]||{prop:r.prop,concepto,v:0,ids:new Set()});
+        it.v+=d.v;it.ids.add(r.id);
       });
     });
   });
@@ -2355,9 +2365,19 @@ function renderChartSocios(){
     const pctTotal=total>0?Math.round(val/total*100):0;
     const color=avColors[nombre]||'var(--text)';
     const initials=nombre.split(' ').map(x=>x[0]).join('').slice(0,2);
+    const abierto=_socioAbierto.has(nombre);
+    const ordenProp={GO:1,M1:2,L3:3,H4:4};
+    const filas=Object.values(detalle[nombre]||{}).filter(it=>Math.abs(it.v)>0.5).sort((a,b)=>(ordenProp[a.prop]-ordenProp[b.prop])||b.v-a.v);
+    const porProp={};filas.forEach(it=>{porProp[it.prop]=(porProp[it.prop]||0)+it.v;});
+    let detHtml='';let ult='';
+    filas.forEach(it=>{
+      if(it.prop!==ult){ult=it.prop;detHtml+=`<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-top:8px;color:var(--${it.prop.toLowerCase()})"><span>${PROPS[it.prop].nombre}</span><span style="font-family:'DM Mono',monospace">${fmt(porProp[it.prop])} · ${val>0?Math.round(porProp[it.prop]/val*100):0}%</span></div>`;}
+      detHtml+=`<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-2);padding:2px 0 2px 12px"><span>${it.concepto} <span style="color:var(--text-3)">· ${it.ids.size} reserva(s)</span></span><span style="font-family:'DM Mono',monospace">${fmt(it.v)}</span></div>`;
+    });
     return`<div style="margin-bottom:14px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+      <div onclick="toggleSocioDetalle('${nombre}')" title="Ver cómo se compone" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
         <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500">
+          <i class="ti ti-chevron-${abierto?'down':'right'}" style="color:var(--text-3);font-size:14px"></i>
           <span style="width:26px;height:26px;border-radius:50%;background:${color}22;color:${color};display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700">${initials}</span>
           ${nombre}
         </div>
@@ -2369,9 +2389,12 @@ function renderChartSocios(){
       <div style="background:var(--border-light);border-radius:4px;height:10px;overflow:hidden;">
         <div style="background:${color};height:100%;width:${pct}%;border-radius:4px;transition:width 0.5s ease;opacity:0.85;"></div>
       </div>
+      ${abierto?`<div style="background:var(--bg);border:1px solid var(--border-light);border-radius:var(--radius-sm);padding:4px 12px 10px;margin-top:8px">${detHtml}</div>`:''}
     </div>`;
   }).join('');
 }
+const _socioAbierto=new Set();
+function toggleSocioDetalle(n){if(_socioAbierto.has(n))_socioAbierto.delete(n);else _socioAbierto.add(n);renderChartSocios();}
 
 function renderChartIngresos(){
   // Last 12 months data
