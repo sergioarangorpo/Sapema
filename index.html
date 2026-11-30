@@ -1791,7 +1791,7 @@ function getSocioValor(r,socio){
   }
   // Calculate from distribution logic
   const items=getDistrib(r);
-  const match=items.filter(d=>d.t==='ingreso'&&d.n.toLowerCase().includes(socio.split(' ')[0].toLowerCase()));
+  const match=items.filter(d=>(d.t==='ingreso'&&d.n.toLowerCase().includes(socio.split(' ')[0].toLowerCase()))||(d.t==='admon'&&((socio==='Sergio Arango'&&/^Admon Sergio/.test(d.n))||d.n.includes(socio))));
   return match.reduce((s,d)=>s+d.v,0);
 }
 
@@ -1935,10 +1935,13 @@ async function confirmarPago(){
   const pago_alej=socios.find(s=>s.n.includes('Alejandro'))?socios.find(s=>s.n.includes('Alejandro')).v:0;
   const pago_jdbj=pago_alej>0?pago_alej:pago_jdbj_raw;
   const pago_sar=socios.find(s=>s.n.includes('Santiago'))?socios.find(s=>s.n.includes('Santiago')).v:0;
+  // Fee de Sergio: solo el admon 10% (M1, H4 retiro) o el fee comercial de L3 cuando él consiguió la reserva
+  const rcLiq={...(liquidandoReserva||{}),comision,comision_pasarela:bold,neto,fee_resort_historico:feeResort};
+  const mngSergio=getDistrib(rcLiq).filter(d=>d.t==='admon'&&(/^Admon Sergio/.test(d.n)||d.n.includes('Sergio Arango'))).reduce((a,d)=>a+d.v,0);
   const btn=document.getElementById('btn-confirmar-pago');
   btn.disabled=true;btn.innerHTML='<i class="ti ti-loader"></i> Guardando...';
   try{
-    await supaFetch(`/rest/v1/reservas?id=eq.${liquidandoId}`,{method:'PATCH',body:JSON.stringify({estado_pago:'pagado',comision,comision_pasarela:bold,neto:round2(neto),fee_resort_historico:feeResort,pago_sapema:round2(pago_sapema),pago_jdbj:round2(pago_jdbj),pago_sar:round2(pago_sar),mng_fee:round2(neto*0.1)})});
+    await supaFetch(`/rest/v1/reservas?id=eq.${liquidandoId}`,{method:'PATCH',body:JSON.stringify({estado_pago:'pagado',comision,comision_pasarela:bold,neto:round2(neto),fee_resort_historico:feeResort,pago_sapema:round2(pago_sapema),pago_jdbj:round2(pago_jdbj),pago_sar:round2(pago_sar),mng_fee:round2(mngSergio)})});
     cerrarModal();await loadReservas();renderHistorial();
   }catch(err){showMsg('modal-msg','Error: '+err.message,'danger');}
   finally{btn.disabled=false;btn.innerHTML='<i class="ti ti-check"></i> Confirmar pago';}
