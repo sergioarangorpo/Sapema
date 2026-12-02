@@ -233,6 +233,18 @@
   </div>
 </div>
 
+<!-- ══════════ MODAL LIBRO ABONOS ══════════ -->
+<div class="modal-overlay" id="modal-abonos">
+  <div class="modal" style="max-width:580px;max-height:90vh;overflow-y:auto;">
+    <div class="modal-title"><i class="ti ti-book"></i> Libro de abonos</div>
+    <div class="modal-sub" id="modal-abonos-sub"></div>
+    <div id="modal-abonos-body"></div>
+    <div style="margin-top:20px;">
+      <button class="btn btn-secondary" onclick="cerrarModalAbonos()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <div class="header">
   <div class="header-brand">
     <div class="header-logo"><span>S</span></div>
@@ -2085,6 +2097,222 @@ function toggleAbonoDetalle(id){
   if(row) row.style.display=row.style.display==='none'?'table-row':'none';
 }
 
+// ── LIBRO DE ABONOS ───────────────────────────────────────────────────────────
+let _libroReservaId=null;
+
+function cerrarModalAbonos(){
+  document.getElementById('modal-abonos').classList.remove('open');
+  _libroReservaId=null;
+}
+
+async function abrirLibroAbonos(reservaId){
+  _libroReservaId=reservaId;
+  const r=reservas.find(x=>x.id===reservaId);
+  if(!r)return;
+  document.getElementById('modal-abonos-sub').textContent=`${r.huesped||'—'} · ${PROPS[r.prop].nombre}${r.semana==='Nico'?' (Nico)':''} · ${r.entrada||''} → ${r.salida||''}`;
+  document.getElementById('modal-abonos-body').innerHTML='<div style="text-align:center;padding:1rem;color:var(--text-3)"><i class="ti ti-loader"></i> Cargando...</div>';
+  document.getElementById('modal-abonos').classList.add('open');
+  await renderLibroAbonos(r);
+}
+
+async function cargarAbonos(reservaId){
+  const res=await fetch(`${SUPA_URL}/rest/v1/reserva_abonos?reserva_id=eq.${reservaId}&order=fecha.asc`,{headers:getHeaders('GET')});
+  if(!res.ok) return [];
+  return await res.json();
+}
+
+async function registrarAbono(reservaId, fecha, valor, bold, nota){
+  const body={reserva_id:reservaId,fecha,valor:parseFloat(valor)||0,bold:parseFloat(bold)||0,nota:nota||null};
+  const res=await fetch(`${SUPA_URL}/rest/v1/reserva_abonos`,{method:'POST',headers:{...getHeaders('POST'),'Prefer':'return=representation'},body:JSON.stringify(body)});
+  if(!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+async function eliminarAbono(abonoId){
+  const res=await fetch(`${SUPA_URL}/rest/v1/reserva_abonos?id=eq.${abonoId}`,{method:'DELETE',headers:getHeaders('DELETE')});
+  if(!res.ok) throw new Error(await res.text());
+}
+
+async function renderLibroAbonos(r){
+  const abonos=await cargarAbonos(r.id);
+  const totalReserva=r.neto||0;
+  const totalAbonado=abonos.reduce((s,a)=>s+(a.valor||0),0);
+  const saldoPendiente=Math.max(0,totalReserva-totalAbonado);
+
+  // Distribución acumulada por socio (solo los socios de ESTA línea)
+  const distribAcum={};
+  abonos.forEach(a=>{
+    const abonoNeto=Math.max(0,(a.valor||0)-(a.bold||0));
+    // Usamos la misma lógica de calcDistribAbono: proporcional al neto total
+    const feeAdmin=round2(totalReserva*0.10);
+    const feeResort=getAbonoFeeResort(r);
+    const netoSocios=totalReserva-feeAdmin-feeResort;
+    const ratio=totalReserva>0?Math.min(abonoNeto/totalReserva,1):0;
+    const feeAdminAbono=feeAdmin*ratio;
+    const feeResortAbono=feeResort*ratio;
+    const abonoSocios=Math.max(0,abonoNeto-feeAdminAbono-feeResortAbono);
+    const socios=getSociosDistrib(r, abonoSocios, feeResortAbono);
+    socios.forEach(s=>{
+      distribAcum[s.n]=(distribAcum[s.n]||0)+s.v;
+    });
+    // fee admin va a Sergio
+    distribAcum['Fee admin (Sergio)']=(distribAcum['Fee admin (Sergio)']||0)+feeAdminAbono;
+    if(feeResortAbono>0) distribAcum['Fee resort (Nicolás)']=(distribAcum['Fee resort (Nicolás)']||0)+feeResortAbono;
+  });
+
+  const isAdmin=currentUser&&(currentUser.rol==='admin'||currentUser.rol==='contadora');
+
+  let html=`
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:16px;">
+      <div style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;text-align:center;">
+        <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;">Total reserva</div>
+        <div style="font-family:'DM Mono',monospace;font-size:16px;font-weight:600;">${fmt(totalReserva)}</div>
+      </div>
+      <div style="background:#EAF4EE;border:1px solid #B7D9C5;border-radius:var(--radius-sm);padding:10px;text-align:center;">
+        <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;">Total abonado</div>
+        <div style="font-family:'DM Mono',monospace;font-size:16px;font-weight:600;color:var(--green);">${fmt(totalAbonado)}</div>
+      </div>
+      <div style="background:${saldoPendiente>0?'var(--orange-bg)':'var(--green-bg)'};border:1px solid ${saldoPendiente>0?'#F0BFA0':'#B7D9C5'};border-radius:var(--radius-sm);padding:10px;text-align:center;">
+        <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;">Saldo pendiente</div>
+        <div style="font-family:'DM Mono',monospace;font-size:16px;font-weight:600;color:${saldoPendiente>0?'var(--orange)':'var(--green)'};">${fmt(saldoPendiente)}</div>
+      </div>
+    </div>`;
+
+  if(abonos.length>0){
+    html+=`<div style="font-size:11px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">Abonos registrados</div>`;
+    abonos.forEach((a,i)=>{
+      const abonoNeto=Math.max(0,(a.valor||0)-(a.bold||0));
+      const feeAdmin=round2(totalReserva*0.10);
+      const feeResort=getAbonoFeeResort(r);
+      const ratio=totalReserva>0?Math.min(abonoNeto/totalReserva,1):0;
+      const feeAdminAbono=feeAdmin*ratio;
+      const feeResortAbono=feeResort*ratio;
+      const abonoSocios=Math.max(0,abonoNeto-feeAdminAbono-feeResortAbono);
+      const socios=getSociosDistrib(r, abonoSocios, feeResortAbono);
+
+      html+=`<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:11px;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 7px;font-family:'DM Mono',monospace;">#${i+1}</span>
+            <span style="font-size:12px;color:var(--text-2);">${a.fecha||''}</span>
+            ${a.nota?`<span style="font-size:11px;color:var(--text-3);font-style:italic;">${a.nota}</span>`:''}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-family:'DM Mono',monospace;font-size:14px;font-weight:600;">${fmt(a.valor||0)}</span>
+            ${isAdmin?`<button onclick="confirmarEliminarAbono('${a.id}','${r.id}')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:13px;padding:2px;" title="Eliminar abono"><i class="ti ti-trash"></i></button>`:''}
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:11px;background:var(--bg);border-radius:4px;padding:6px 8px;">
+          ${a.bold>0?`<span style="color:var(--text-3);">Comisión BOLD</span><span style="text-align:right;color:var(--red);">-${fmt(a.bold)}</span>`:''}
+          <span style="color:var(--text-3);">Neto recibido</span><span style="text-align:right;">${fmt(abonoNeto)}</span>
+          <span style="color:var(--text-3);">Fee admin Sergio (10%)</span><span style="text-align:right;color:var(--green);">${fmt(feeAdminAbono)}</span>
+          ${feeResortAbono>0?`<span style="color:var(--text-3);">Fee resort (Nicolás)</span><span style="text-align:right;color:var(--orange);">${fmt(feeResortAbono)}</span>`:''}
+          ${socios.map(s=>`<span style="color:var(--text-2);font-weight:500;">${s.n}</span><span style="text-align:right;font-weight:600;">${fmt(s.v)}</span>`).join('')}
+        </div>
+      </div>`;
+    });
+
+    // Resumen acumulado
+    html+=`<div style="background:var(--blue-bg);border:1px solid #B8D4E8;border-radius:var(--radius-sm);padding:10px 12px;margin-top:4px;">
+      <div style="font-size:11px;font-weight:600;color:var(--blue);margin-bottom:8px;">CUÁNTO VA PARA CADA UNO (acumulado)</div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:3px 8px;font-size:12px;">
+        ${Object.entries(distribAcum).map(([n,v])=>`<span style="color:var(--text-2);">${n}</span><span style="text-align:right;font-weight:600;font-family:'DM Mono',monospace;">${fmt(v)}</span>`).join('')}
+      </div>
+    </div>`;
+  } else {
+    html+=`<div style="text-align:center;padding:1.5rem;color:var(--text-3);font-size:13px;">Aún no hay abonos registrados.</div>`;
+  }
+
+  // Formulario para nuevo abono (solo admin)
+  if(isAdmin){
+    html+=`<div style="border-top:1px solid var(--border);margin-top:16px;padding-top:14px;">
+      <div style="font-size:11px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px;">Registrar nuevo abono</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+        <div>
+          <label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:3px;">Fecha</label>
+          <input type="date" id="nuevo-abono-fecha" value="${new Date().toISOString().slice(0,10)}" style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;font-family:'DM Sans',sans-serif;">
+        </div>
+        <div>
+          <label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:3px;">Valor bruto</label>
+          <input type="number" id="nuevo-abono-valor" placeholder="0" min="0" step="1000" style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;font-family:'DM Mono',monospace;" oninput="previewNuevoAbono()">
+        </div>
+        <div>
+          <label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:3px;">Comisión BOLD</label>
+          <input type="number" id="nuevo-abono-bold" placeholder="0" min="0" step="100" style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;font-family:'DM Mono',monospace;" oninput="previewNuevoAbono()">
+        </div>
+        <div>
+          <label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:3px;">Nota (opcional)</label>
+          <input type="text" id="nuevo-abono-nota" placeholder="Ej: transferencia Bancolombia" style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;font-family:'DM Sans',sans-serif;">
+        </div>
+      </div>
+      <div id="nuevo-abono-preview" style="display:none;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;margin-bottom:8px;font-size:11px;">
+        <div id="nuevo-abono-preview-content" style="display:grid;grid-template-columns:1fr auto;gap:2px 8px;"></div>
+      </div>
+      <button class="btn btn-success" id="btn-guardar-nuevo-abono" onclick="guardarNuevoAbono('${r.id}')"><i class="ti ti-plus"></i> Registrar abono</button>
+    </div>`;
+  }
+
+  document.getElementById('modal-abonos-body').innerHTML=html;
+  // Guardar referencia a la reserva para previewNuevoAbono
+  window._libroReservaActual=r;
+}
+
+function previewNuevoAbono(){
+  const r=window._libroReservaActual;
+  if(!r)return;
+  const valor=parseFloat(document.getElementById('nuevo-abono-valor').value)||0;
+  const bold=parseFloat(document.getElementById('nuevo-abono-bold').value)||0;
+  const preview=document.getElementById('nuevo-abono-preview');
+  const content=document.getElementById('nuevo-abono-preview-content');
+  if(valor<=0){preview.style.display='none';return;}
+  const totalReserva=r.neto||0;
+  const abonoNeto=Math.max(0,valor-bold);
+  const feeAdmin=round2(totalReserva*0.10);
+  const feeResort=getAbonoFeeResort(r);
+  const ratio=totalReserva>0?Math.min(abonoNeto/totalReserva,1):0;
+  const feeAdminAbono=feeAdmin*ratio;
+  const feeResortAbono=feeResort*ratio;
+  const abonoSocios=Math.max(0,abonoNeto-feeAdminAbono-feeResortAbono);
+  const socios=getSociosDistrib(r, abonoSocios, feeResortAbono);
+  let html='';
+  if(bold>0) html+=`<span style="color:var(--text-3);">BOLD</span><span style="text-align:right;color:var(--red);">-${fmt(bold)}</span>`;
+  html+=`<span style="color:var(--text-3);">Neto</span><span style="text-align:right;">${fmt(abonoNeto)}</span>`;
+  html+=`<span style="color:var(--text-3);">Fee admin</span><span style="text-align:right;color:var(--green);">${fmt(feeAdminAbono)}</span>`;
+  if(feeResortAbono>0) html+=`<span style="color:var(--text-3);">Fee resort</span><span style="text-align:right;color:var(--orange);">${fmt(feeResortAbono)}</span>`;
+  socios.forEach(s=>{html+=`<span style="color:var(--text-2);font-weight:500;">${s.n}</span><span style="text-align:right;font-weight:600;">${fmt(s.v)}</span>`;});
+  content.innerHTML=html;
+  preview.style.display='block';
+}
+
+async function guardarNuevoAbono(reservaId){
+  const fecha=document.getElementById('nuevo-abono-fecha').value;
+  const valor=parseFloat(document.getElementById('nuevo-abono-valor').value)||0;
+  const bold=parseFloat(document.getElementById('nuevo-abono-bold').value)||0;
+  const nota=document.getElementById('nuevo-abono-nota').value.trim();
+  if(!fecha||valor<=0){alert('Ingresa fecha y valor.');return;}
+  const btn=document.getElementById('btn-guardar-nuevo-abono');
+  btn.disabled=true;btn.innerHTML='<i class="ti ti-loader"></i> Guardando...';
+  try{
+    await registrarAbono(reservaId,fecha,valor,bold,nota);
+    const r=reservas.find(x=>x.id===reservaId);
+    if(r) await renderLibroAbonos(r);
+  }catch(e){
+    alert('Error al guardar: '+e.message);
+    btn.disabled=false;btn.innerHTML='<i class="ti ti-plus"></i> Registrar abono';
+  }
+}
+
+async function confirmarEliminarAbono(abonoId, reservaId){
+  if(!confirm('¿Eliminar este abono?')) return;
+  try{
+    await eliminarAbono(abonoId);
+    const r=reservas.find(x=>x.id===reservaId);
+    if(r) await renderLibroAbonos(r);
+  }catch(e){
+    alert('Error al eliminar: '+e.message);
+  }
+}
+
 function cerrarModal(){document.getElementById('modal-liq').classList.remove('open');liquidandoId=null;liquidandoReserva=null;}
 
 let editandoId=null;
@@ -2541,7 +2769,7 @@ function renderHistorial(){
         <td>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;">
             ${estadoHtml2(r.estado_pago)}
-            ${r.estado_pago==='abono'&&r.abono?`<button onclick="toggleAbonoDetalle('${r.id}')" title="Ver detalle abono" style="padding:3px 6px;border-radius:var(--radius-sm);border:1px solid #B8D4E8;background:var(--blue-bg);color:var(--blue);cursor:pointer;font-size:11px;line-height:1;white-space:nowrap;">💰 ver</button>`:''}
+            ${r.estado_pago==='abono'&&r.abono?`<button onclick="abrirLibroAbonos('${r.id}')" title="Ver libro de abonos" style="padding:3px 6px;border-radius:var(--radius-sm);border:1px solid #B8D4E8;background:var(--blue-bg);color:var(--blue);cursor:pointer;font-size:11px;line-height:1;white-space:nowrap;">💰 ver</button>`:''}
           </div>
         </td>
         <td style="white-space:nowrap"><div style="display:flex;gap:3px;align-items:center">${editar}${liquidar}</div></td>
