@@ -970,8 +970,7 @@
       <div style="font-size:14px;font-weight:600;">Contabilidad Sapema SAS</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-secondary btn-sm" onclick="exportarFlujoCaja()"><i class="ti ti-download"></i> Exportar Excel</button>
-        <button class="btn btn-secondary btn-sm" onclick="abrirModalIngreso()" style="color:#059669;border-color:#059669;"><i class="ti ti-cash"></i> Registrar ingreso</button>
-        <button class="btn btn-primary btn-sm" onclick="abrirModalGasto()"><i class="ti ti-upload"></i> Cargar factura</button>
+        <button class="btn btn-primary btn-sm" onclick="abrirModalMovimiento()"><i class="ti ti-plus"></i> Nuevo movimiento</button>
       </div>
     </div>
 
@@ -4499,193 +4498,6 @@ async function registrarEnFlujoCaja(reserva, neto){
 const MESES_ES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 let _gastoFechaDoc=null, _gastoValorDoc=null, _gastoDriveUrl=null;
 
-function abrirModalGasto(){
-  const hoy=new Date();
-  const m=hoy.getMonth()+1;
-  const hint=`Contabilidad Sapema › ${hoy.getFullYear()} › ${m}. ${MESES_ES[m-1]}`;
-  document.getElementById('gasto-carpeta-hint').textContent=hint;
-  document.getElementById('modal-gasto').style.display='flex';
-  document.getElementById('gasto-campos').style.display='none';
-  document.getElementById('gasto-extrayendo').style.display='none';
-  document.getElementById('gasto-arqueo-alerta').style.display='none';
-  document.getElementById('btn-gasto-guardar').style.display='none';
-  document.getElementById('gasto-drive-link').value='';
-  document.getElementById('gasto-msg').style.display='none';
-  _gastoFechaDoc=null; _gastoValorDoc=null; _gastoDriveUrl=null;
-}
-function cerrarModalGasto(){ document.getElementById('modal-gasto').style.display='none'; }
-
-function driveFileId(url){
-  const m=url.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
-  return m?m[1]:null;
-}
-
-function extraerFechaTexto(txt){
-  const m1=txt.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/);
-  if(m1){ const [,d,mo,y]=m1; return `${y}-${mo.padStart(2,'0')}-${d.padStart(2,'0')}`; }
-  const m2=txt.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
-  if(m2){ return m2[0]; }
-  const nomMes={'enero':'01','febrero':'02','marzo':'03','abril':'04','mayo':'05','junio':'06',
-    'julio':'07','agosto':'08','septiembre':'09','octubre':'10','noviembre':'11','diciembre':'12'};
-  const m3=txt.toLowerCase().match(/(\d{1,2})\s+de\s+([a-záéíóú]+)\s+de\s+(20\d{2})/);
-  if(m3&&nomMes[m3[2]]){ return `${m3[3]}-${nomMes[m3[2]]}-${m3[1].padStart(2,'0')}`; }
-  return null;
-}
-
-function extraerValorTexto(txt){
-  const matches=[...txt.matchAll(/\$\s*([\d]{1,3}(?:[.,\s][\d]{3})*(?:[.,]\d{2})?)/g)];
-  if(matches.length){
-    const vals=matches.map(m=>parseFloat(m[1].replace(/[.,\s]/g,''))).filter(v=>v>1000);
-    if(vals.length) return Math.max(...vals);
-  }
-  return null;
-}
-
-async function extraerDesdeDrive(){
-  const link=document.getElementById('gasto-drive-link').value.trim();
-  if(!link){ alert('Pega el link de Drive primero'); return; }
-  const fileId=driveFileId(link);
-  if(!fileId){ alert('Link inválido — debe ser un link de Google Drive'); return; }
-  _gastoDriveUrl=`https://drive.google.com/file/d/${fileId}/view?usp=sharing`;
-
-  const ext=document.getElementById('gasto-extrayendo');
-  const campos=document.getElementById('gasto-campos');
-  const btn=document.getElementById('btn-gasto-guardar');
-  ext.style.display='block'; campos.style.display='none'; btn.style.display='none';
-  document.getElementById('gasto-arqueo-alerta').style.display='none';
-
-  try{
-    const exportUrl=`https://drive.google.com/uc?export=download&id=${fileId}`;
-    const res=await fetch(exportUrl,{credentials:'omit'});
-    if(!res.ok) throw new Error('No se pudo descargar el PDF');
-    const buf=await res.arrayBuffer();
-
-    const pdfjsLib=window['pdfjs-dist/build/pdf'];
-    if(!pdfjsLib) throw new Error('pdf.js no disponible');
-    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    const pdf=await pdfjsLib.getDocument({data:buf}).promise;
-    let textoCompleto='';
-    for(let i=1;i<=Math.min(pdf.numPages,3);i++){
-      const page=await pdf.getPage(i);
-      const content=await page.getTextContent();
-      textoCompleto+=content.items.map(it=>it.str).join(' ')+'\n';
-    }
-
-    _gastoFechaDoc=extraerFechaTexto(textoCompleto);
-    _gastoValorDoc=extraerValorTexto(textoCompleto);
-
-    const lineas=textoCompleto.split('\n').map(l=>l.trim()).filter(l=>l.length>5);
-    const concepto=lineas.slice(0,4).join(' — ').substring(0,120);
-
-    const hoy=new Date().toISOString().split('T')[0];
-    document.getElementById('gasto-fecha').value=_gastoFechaDoc||hoy;
-    document.getElementById('gasto-valor').value=_gastoValorDoc||'';
-    document.getElementById('gasto-estab').value=concepto;
-    document.getElementById('gasto-obs').value='';
-    document.getElementById('gasto-cat').value='gasto';
-
-    ext.style.display='none';
-    campos.style.display='flex';
-    btn.style.display='';
-    validarArqueo();
-
-  }catch(err){
-    ext.style.display='none';
-    const hoy=new Date().toISOString().split('T')[0];
-    document.getElementById('gasto-fecha').value=hoy;
-    document.getElementById('gasto-valor').value='';
-    document.getElementById('gasto-estab').value='';
-    document.getElementById('gasto-obs').value='';
-    document.getElementById('gasto-cat').value='gasto';
-    campos.style.display='flex';
-    btn.style.display='';
-    const alerta=document.getElementById('gasto-arqueo-alerta');
-    alerta.style.display='block';
-    alerta.style.cssText='display:block;padding:10px 14px;border-radius:var(--radius-sm);border-left:3px solid #94a3b8;background:rgba(148,163,184,.1);font-size:13px;color:var(--text-2);';
-    alerta.innerHTML='ℹ️ No se pudo leer el PDF automáticamente — completa los campos manualmente.';
-  }
-}
-
-function validarArqueo(){
-  const alerta=document.getElementById('gasto-arqueo-alerta');
-  const fechaIngresada=document.getElementById('gasto-fecha').value;
-  const valorIngresado=parseFloat(document.getElementById('gasto-valor').value)||0;
-  const problemas=[];
-  const badge_f=document.getElementById('gasto-fecha-badge');
-  const badge_v=document.getElementById('gasto-valor-badge');
-
-  if(_gastoFechaDoc&&fechaIngresada&&_gastoFechaDoc!==fechaIngresada){
-    const docFmt=new Date(_gastoFechaDoc+'T12:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'short',year:'numeric'});
-    const ingFmt=new Date(fechaIngresada+'T12:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'short',year:'numeric'});
-    problemas.push(`📅 La factura dice <strong>${docFmt}</strong> pero ingresaste <strong>${ingFmt}</strong>`);
-    badge_f.textContent='⚠ difiere'; badge_f.style.cssText='font-size:10px;padding:1px 6px;border-radius:8px;background:rgba(245,158,11,.2);color:#92400e;';
-  } else {
-    badge_f.textContent=_gastoFechaDoc?'✓ verificada':'';
-    badge_f.style.cssText=_gastoFechaDoc?'font-size:10px;padding:1px 6px;border-radius:8px;background:rgba(34,197,94,.15);color:#166534;':'';
-  }
-
-  if(_gastoValorDoc&&valorIngresado&&Math.abs(_gastoValorDoc-valorIngresado)>100){
-    const fmtDoc=_gastoValorDoc.toLocaleString('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0});
-    const fmtIng=valorIngresado.toLocaleString('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0});
-    problemas.push(`💰 La factura dice <strong>${fmtDoc}</strong> pero ingresaste <strong>${fmtIng}</strong>`);
-    badge_v.textContent='⚠ difiere'; badge_v.style.cssText='font-size:10px;padding:1px 6px;border-radius:8px;background:rgba(245,158,11,.2);color:#92400e;';
-  } else {
-    badge_v.textContent=_gastoValorDoc?'✓ verificado':'';
-    badge_v.style.cssText=_gastoValorDoc?'font-size:10px;padding:1px 6px;border-radius:8px;background:rgba(34,197,94,.15);color:#166534;':'';
-  }
-
-  if(problemas.length){
-    alerta.style.cssText='display:block;padding:10px 14px;border-radius:var(--radius-sm);border-left:3px solid #f59e0b;background:rgba(245,158,11,.1);font-size:13px;color:#92400e;';
-    alerta.innerHTML='⚠️ <strong>Arqueo:</strong> '+problemas.join('<br>')+'<br><span style="font-size:12px;opacity:.8;">Corrige el campo o guarda igual si estás seguro.</span>';
-  } else if(_gastoFechaDoc||_gastoValorDoc){
-    alerta.style.cssText='display:block;padding:10px 14px;border-radius:var(--radius-sm);border-left:3px solid #22c55e;background:rgba(34,197,94,.1);font-size:13px;color:#166534;';
-    alerta.innerHTML='✅ <strong>Arqueo OK</strong> — Los datos coinciden con el documento.';
-  } else {
-    alerta.style.display='none';
-  }
-}
-
-async function guardarGasto(){
-  const fecha=document.getElementById('gasto-fecha').value;
-  const valor=parseFloat(document.getElementById('gasto-valor').value);
-  const estab=document.getElementById('gasto-estab').value.trim();
-  const cat=document.getElementById('gasto-cat').value;
-  const obs=document.getElementById('gasto-obs').value.trim();
-  const driveUrl=_gastoDriveUrl||'';
-  const msgEl=document.getElementById('gasto-msg');
-
-  if(!fecha||!valor||!estab){
-    msgEl.style.cssText='display:block;background:rgba(239,68,68,.1);color:var(--red);border-radius:6px;padding:8px 12px;font-size:13px;';
-    msgEl.textContent='Por favor completa fecha, valor y proveedor.'; return;
-  }
-
-  const btn=document.getElementById('btn-gasto-guardar');
-  btn.disabled=true; btn.innerHTML='<i class="ti ti-loader"></i> Guardando...';
-
-  try{
-    await supaFetch('/rest/v1/flujo_caja',{method:'POST',body:JSON.stringify({
-      fecha, tipo:'egreso', valor,
-      detalle:estab.toUpperCase(),
-      categoria:cat, observaciones:obs,
-      factura_url:driveUrl||null,
-      created_by:currentUser?.email||''
-    })});
-
-    msgEl.style.cssText='display:block;background:rgba(34,197,94,.1);color:#22c55e;border-radius:6px;padding:8px 12px;font-size:13px;';
-    msgEl.innerHTML='✓ Guardado.'+(driveUrl?` <a href="${driveUrl}" target="_blank" style="color:#22c55e;">Ver factura ↗</a>`:'');
-    btn.innerHTML='<i class="ti ti-check"></i> Guardado';
-
-    await loadFlujoCaja();
-    renderFlujoCaja();
-    poblarMesesFlujo();
-
-    setTimeout(()=>{ cerrarModalGasto(); btn.disabled=false; btn.innerHTML='<i class="ti ti-check"></i> Confirmar y guardar'; },2500);
-  }catch(e){
-    msgEl.style.cssText='display:block;background:rgba(239,68,68,.1);color:var(--red);border-radius:6px;padding:8px 12px;font-size:13px;';
-    msgEl.textContent='Error: '+e.message;
-    btn.disabled=false; btn.innerHTML='<i class="ti ti-check"></i> Confirmar y guardar';
-  }
-}
 // ── Exportar flujo de caja a CSV ─────────────────────────────────────────────
 function exportarFlujoCaja(){
   const mes=document.getElementById('fc-mes')?.value||'';
@@ -4707,96 +4519,173 @@ function exportarFlujoCaja(){
   a.click(); URL.revokeObjectURL(url);
 }
 
-// ── Hook en confirmarPago para auto-registrar BOLD en flujo ──────────────────
-const _origConfirmarPago=typeof confirmarPago==='function'?confirmarPago:null;
-// Se llama después de que confirmarPago ya guardó — lo hacemos en un wrapper al final del script
+// ── Modal unificado: Nuevo movimiento ────────────────────────────────────────
+let _movTipo='ingreso';
+let _movConSoporte=false;
 
-// ── Modal de ingreso (reservas extranjeros con pasaporte) ─────────────────────
-const DRIVE_FOLDER_PASAPORTES='1vKFvsUQtEYoRp2nBYAc6fdWKulmoDLMr';
-let _ingresoDriveUrl=null;
+const MOV_CATS_INGRESO=[
+  {v:'reserva_extranjero',l:'Reserva extranjero'},
+  {v:'bold_reserva',l:'BOLD Reserva'},
+  {v:'admon_naio',l:'Admon Naió/Palomino'},
+  {v:'honorarios',l:'Honorarios'},
+  {v:'transferencia_socio',l:'Transferencia socio'},
+];
+const MOV_CATS_EGRESO=[
+  {v:'gasto',l:'Gasto operativo'},
+  {v:'gasto_externo',l:'Gasto externo'},
+  {v:'lote_cartagena',l:'Lote Cartagena'},
+  {v:'admon_naio',l:'Admon Naió/Palomino'},
+  {v:'bold_reserva',l:'BOLD Reserva'},
+  {v:'honorarios',l:'Honorarios'},
+  {v:'transferencia_socio',l:'Transferencia socio'},
+];
 
-function abrirModalIngreso(){
-  _ingresoDriveUrl=null;
-  const hoy=new Date().toISOString().split('T')[0];
-  document.getElementById('ingreso-fecha').value=hoy;
-  document.getElementById('ingreso-valor').value='';
-  document.getElementById('ingreso-huesped').value='';
-  document.getElementById('ingreso-prop').value='M1';
-  document.getElementById('ingreso-obs').value='';
-  document.getElementById('ingreso-pasaporte-link').value='';
-  document.getElementById('ingreso-pasaporte-status').style.display='none';
-  document.getElementById('ingreso-pasaporte-status').innerHTML='';
-  document.getElementById('ingreso-msg').style.display='none';
-  document.getElementById('btn-ingreso-guardar').disabled=false;
-  document.getElementById('btn-ingreso-guardar').innerHTML='<i class="ti ti-check"></i> Confirmar y guardar';
-  document.getElementById('modal-ingreso').style.display='flex';
+function movSetTipo(tipo){
+  _movTipo=tipo;
+  const isI=tipo==='ingreso';
+  const accent=isI?'#059669':'#dc2626';
+  const accentBg=isI?'rgba(5,150,105,.12)':'rgba(220,38,38,.12)';
+
+  // Título
+  document.getElementById('mov-title').innerHTML=
+    `<i class="ti ti-${isI?'cash':'receipt'}"></i> ${isI?'Registrar ingreso':'Registrar egreso'}`;
+  document.getElementById('mov-title').style.color=accent;
+
+  // Botones tipo
+  const btnI=document.getElementById('mov-btn-ingreso');
+  const btnE=document.getElementById('mov-btn-egreso');
+  btnI.style.cssText=`padding:6px 14px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:700;transition:all .15s;${isI?`background:${accentBg};color:${accent};`:'background:transparent;color:var(--text-3);'}`;
+  btnE.style.cssText=`padding:6px 14px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:700;transition:all .15s;${!isI?`background:${accentBg};color:${accent};`:'background:transparent;color:var(--text-3);'}`;
+
+  // Concepto hint
+  document.getElementById('mov-concepto-hint').textContent=isI?'(formato: BOLD - NOMBRE HUESPED)':'';
+  if(isI) document.getElementById('mov-concepto').placeholder='BOLD - NOMBRE HUESPED';
+  else document.getElementById('mov-concepto').placeholder='Proveedor / concepto';
+
+  // Categorías
+  const cats=isI?MOV_CATS_INGRESO:MOV_CATS_EGRESO;
+  const sel=document.getElementById('mov-cat');
+  sel.innerHTML=cats.map(c=>`<option value="${c.v}">${c.l}</option>`).join('');
+
+  // Propiedad: solo en ingreso
+  document.getElementById('mov-prop-wrap').style.display=isI?'':'none';
+
+  // Botón guardar color
+  const btn=document.getElementById('btn-mov-guardar');
+  btn.style.background=accent;
+  btn.style.borderColor=accent;
 }
-function cerrarModalIngreso(){ document.getElementById('modal-ingreso').style.display='none'; }
 
-function ingresoDriveNombre(){
-  const fecha=(document.getElementById('ingreso-fecha').value||'').replace(/-/g,'');
-  const huesped=(document.getElementById('ingreso-huesped').value||'').trim().toUpperCase();
-  return fecha&&huesped?`${fecha} ${huesped}`:null;
+function movSetSoporte(conSoporte){
+  _movConSoporte=conSoporte;
+  const btnCon=document.getElementById('mov-btn-con-soporte');
+  const btnSin=document.getElementById('mov-btn-sin-soporte');
+  const accent=conSoporte?'#2563eb':'#dc2626';
+  const bg=conSoporte?'rgba(37,99,235,.12)':'rgba(220,38,38,.12)';
+  btnCon.style.cssText=`padding:4px 10px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:11px;font-weight:600;transition:all .15s;${conSoporte?`background:${bg};color:${accent};`:'background:transparent;color:var(--text-3);'}`;
+  btnSin.style.cssText=`padding:4px 10px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:11px;font-weight:600;transition:all .15s;${!conSoporte?`background:${bg};color:${accent};`:'background:transparent;color:var(--text-3);'}`;
+  document.getElementById('mov-soporte-si').style.display=conSoporte?'':'none';
+  document.getElementById('mov-soporte-no').style.display=conSoporte?'none':'';
 }
 
-function actualizarDriveHint(){
-  const nombre=ingresoDriveNombre();
-  const hint=document.getElementById('ingreso-drive-hint');
-  if(nombre) hint.textContent=`Nombre del archivo en Drive: "${nombre}"`;
-  else hint.textContent='Completa fecha y nombre del huésped para ver el nombre del archivo';
-}
-
-function verificarPasaporte(){
-  const link=document.getElementById('ingreso-pasaporte-link').value.trim();
-  const status=document.getElementById('ingreso-pasaporte-status');
-  if(!link){ status.style.display='none'; _ingresoDriveUrl=null; return; }
+function movVerificarDrive(){
+  const link=document.getElementById('mov-drive-link').value.trim();
+  const status=document.getElementById('mov-drive-status');
+  if(!link){ status.style.display='none'; return; }
   const m=link.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
-  if(!m){ status.style.cssText='display:block;padding:8px 12px;border-radius:var(--radius-sm);background:rgba(239,68,68,.1);color:var(--red);font-size:12px;';
-    status.innerHTML='⚠ Link inválido — debe ser un link de Google Drive'; _ingresoDriveUrl=null; return; }
-  _ingresoDriveUrl=`https://drive.google.com/file/d/${m[1]}/view?usp=sharing`;
-  status.style.cssText='display:block;padding:8px 12px;border-radius:var(--radius-sm);background:rgba(16,185,129,.1);color:#059669;font-size:12px;';
-  status.innerHTML=`✅ Pasaporte vinculado — <a href="${_ingresoDriveUrl}" target="_blank" style="color:#059669;">Ver en Drive ↗</a>`;
+  if(!m){
+    status.style.cssText='display:block;padding:6px 10px;border-radius:6px;background:rgba(239,68,68,.1);color:var(--red);font-size:12px;';
+    status.textContent='⚠ Link inválido — debe ser un link de Google Drive'; return;
+  }
+  const url=`https://drive.google.com/file/d/${m[1]}/view?usp=sharing`;
+  status.style.cssText='display:block;padding:6px 10px;border-radius:6px;background:rgba(16,185,129,.1);color:#059669;font-size:12px;';
+  status.innerHTML=`✅ Vinculado — <a href="${url}" target="_blank" style="color:#059669;">Ver en Drive ↗</a>`;
 }
 
-async function guardarIngreso(){
-  const fecha=document.getElementById('ingreso-fecha').value;
-  const valor=parseFloat(document.getElementById('ingreso-valor').value);
-  const huesped=document.getElementById('ingreso-huesped').value.trim();
-  const prop=document.getElementById('ingreso-prop').value;
-  const obs=document.getElementById('ingreso-obs').value.trim();
-  const msgEl=document.getElementById('ingreso-msg');
-  const btn=document.getElementById('btn-ingreso-guardar');
+function abrirModalMovimiento(tipo='ingreso'){
+  const hoy=new Date().toISOString().split('T')[0];
+  document.getElementById('mov-fecha').value=hoy;
+  document.getElementById('mov-valor').value='';
+  document.getElementById('mov-concepto').value='';
+  document.getElementById('mov-obs').value='';
+  document.getElementById('mov-drive-link').value='';
+  document.getElementById('mov-drive-status').style.display='none';
+  document.getElementById('mov-sin-soporte-obs').value='';
+  document.getElementById('mov-no-deducible').checked=true;
+  document.getElementById('mov-msg').style.display='none';
+  document.getElementById('btn-mov-guardar').disabled=false;
+  document.getElementById('btn-mov-guardar').innerHTML='<i class="ti ti-check"></i> Confirmar y guardar';
+  movSetTipo(tipo);
+  movSetSoporte(false);
+  document.getElementById('modal-movimiento').style.display='flex';
+}
 
-  if(!fecha||!valor||!huesped){
+function cerrarModalMovimiento(){
+  document.getElementById('modal-movimiento').style.display='none';
+}
+
+async function guardarMovimiento(){
+  const fecha=document.getElementById('mov-fecha').value;
+  const valor=parseFloat(document.getElementById('mov-valor').value);
+  const concepto=document.getElementById('mov-concepto').value.trim();
+  const cat=document.getElementById('mov-cat').value;
+  const prop=_movTipo==='ingreso'?document.getElementById('mov-prop').value:'';
+  const obs=document.getElementById('mov-obs').value.trim();
+  const msgEl=document.getElementById('mov-msg');
+  const btn=document.getElementById('btn-mov-guardar');
+
+  if(!fecha||!valor||!concepto){
     msgEl.style.cssText='display:block;background:rgba(239,68,68,.1);color:var(--red);border-radius:6px;padding:8px 12px;font-size:13px;';
-    msgEl.textContent='Completa fecha, valor y nombre del huésped.'; return;
+    msgEl.textContent='Completa fecha, valor y concepto.'; return;
+  }
+
+  // Soporte
+  let driveUrl=null;
+  let obsCompleta=obs;
+  let noDeducible=false;
+
+  if(_movConSoporte){
+    const link=document.getElementById('mov-drive-link').value.trim();
+    const m=link.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+    if(m) driveUrl=`https://drive.google.com/file/d/${m[1]}/view?usp=sharing`;
+  } else {
+    const sinObs=document.getElementById('mov-sin-soporte-obs').value.trim();
+    noDeducible=document.getElementById('mov-no-deducible').checked;
+    obsCompleta=[obs,sinObs,noDeducible?'No deducible en renta':''].filter(Boolean).join(' · ');
   }
 
   btn.disabled=true; btn.innerHTML='<i class="ti ti-loader"></i> Guardando...';
 
-  const detalle=`${prop} - ${huesped.toUpperCase()} (extranjero)`;
-  const obsCompleta=[obs,'Pasaporte extranjero','100% ingresos Sapema son huéspedes extranjeros'].filter(Boolean).join(' · ');
-
   try{
-    await supaFetch('/rest/v1/flujo_caja',{method:'POST',body:JSON.stringify({
-      fecha, tipo:'ingreso', valor,
-      detalle,
-      categoria:'reserva_extranjero',
-      observaciones:obsCompleta,
-      pasaporte_url:_ingresoDriveUrl||null,
+    const payload={
+      fecha,
+      tipo:_movTipo,
+      valor,
+      detalle:concepto.toUpperCase(),
+      categoria:cat,
+      observaciones:obsCompleta||null,
       created_by:currentUser?.email||''
-    })});
+    };
+    if(_movTipo==='ingreso'){
+      payload.pasaporte_url=driveUrl||null;
+      if(prop) payload.observaciones=[obsCompleta,`Propiedad: ${prop}`].filter(Boolean).join(' · ');
+    } else {
+      payload.factura_url=driveUrl||null;
+    }
 
-    msgEl.style.cssText='display:block;background:rgba(16,185,129,.1);color:#059669;border-radius:6px;padding:8px 12px;font-size:13px;';
-    msgEl.innerHTML='✓ Ingreso registrado.'
-      +(_ingresoDriveUrl?` <a href="${_ingresoDriveUrl}" target="_blank" style="color:#059669;">Ver pasaporte ↗</a>`:'')
-      +(! _ingresoDriveUrl?'<br><span style="font-size:11px;opacity:.8;">Puedes editar el registro para agregar el pasaporte después.</span>':'');
+    await supaFetch('/rest/v1/flujo_caja',{method:'POST',body:JSON.stringify(payload)});
+
+    const colorOk=_movTipo==='ingreso'?'#059669':'#2563eb';
+    msgEl.style.cssText=`display:block;background:rgba(34,197,94,.1);color:${colorOk};border-radius:6px;padding:8px 12px;font-size:13px;`;
+    msgEl.innerHTML='✓ Movimiento registrado.'
+      +(driveUrl?` <a href="${driveUrl}" target="_blank" style="color:${colorOk};">Ver documento ↗</a>`:'')
+      +(!driveUrl&&_movConSoporte?'<br><span style="font-size:11px;opacity:.8;">Puedes editar el registro para agregar el soporte después.</span>':'');
 
     btn.innerHTML='<i class="ti ti-check"></i> Guardado';
     await loadFlujoCaja();
     renderFlujoCaja();
     poblarMesesFlujo();
-    setTimeout(()=>cerrarModalIngreso(), 2500);
+    setTimeout(()=>cerrarModalMovimiento(), 2200);
   }catch(e){
     msgEl.style.cssText='display:block;background:rgba(239,68,68,.1);color:var(--red);border-radius:6px;padding:8px 12px;font-size:13px;';
     msgEl.textContent='Error: '+e.message;
@@ -4869,121 +4758,93 @@ async function guardarIngreso(){
     </div>
   </div>
 
-  <!-- MODAL CARGAR FACTURA -->
-  <!-- ── Modal de ingreso extranjero ─────────────────────────────────────── -->
-  <div class="modal-overlay" id="modal-ingreso" style="display:none;">
-    <div class="modal" style="max-width:520px;">
-      <div class="modal-title"><i class="ti ti-cash"></i> Registrar ingreso — Huésped extranjero</div>
-      <div style="display:flex;flex-direction:column;gap:14px;margin-top:16px;">
+  <!-- ── Modal unificado: Nuevo movimiento ─────────────────────────────── -->
+  <div class="modal-overlay" id="modal-movimiento" style="display:none;">
+    <div class="modal" style="max-width:540px;">
 
-        <!-- Campos principales -->
+      <!-- Header con tipo toggle -->
+      <div id="mov-header" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+        <div id="mov-title" class="modal-title" style="margin:0;"></div>
+        <div style="display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:12px;font-weight:700;">
+          <button id="mov-btn-ingreso" onclick="movSetTipo('ingreso')" style="padding:6px 14px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:700;transition:all .15s;">Ingreso</button>
+          <button id="mov-btn-egreso" onclick="movSetTipo('egreso')" style="padding:6px 14px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:700;transition:all .15s;">Egreso</button>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:13px;">
+
+        <!-- Fila 1: Fecha + Valor -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
           <div>
-            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">FECHA</label>
-            <input type="date" id="ingreso-fecha" oninput="actualizarDriveHint()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+            <label style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">Fecha</label>
+            <input type="date" id="mov-fecha" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
           </div>
           <div>
-            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">VALOR (COP)</label>
-            <input type="number" id="ingreso-valor" placeholder="2249515" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+            <label style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">Valor (COP)</label>
+            <input type="number" id="mov-valor" placeholder="0" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
           </div>
         </div>
 
+        <!-- Concepto -->
         <div>
-          <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">NOMBRE DEL HUÉSPED</label>
-          <input type="text" id="ingreso-huesped" placeholder="Ej: John Smith" oninput="actualizarDriveHint()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+          <label style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">Concepto <span id="mov-concepto-hint" style="font-size:10px;font-weight:400;color:var(--text-3);text-transform:none;letter-spacing:0;"></span></label>
+          <input type="text" id="mov-concepto" placeholder="BOLD - NOMBRE HUESPED" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
         </div>
 
+        <!-- Categoría + Propiedad (propiedad solo en ingreso) -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
           <div>
-            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">PROPIEDAD</label>
-            <select id="ingreso-prop" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;">
+            <label style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">Categoría</label>
+            <select id="mov-cat" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;"></select>
+          </div>
+          <div id="mov-prop-wrap">
+            <label style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">Propiedad</label>
+            <select id="mov-prop" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;">
               <option value="M1">M1</option>
               <option value="Villa L3">Villa L3</option>
               <option value="GO">GO</option>
               <option value="H4">H4</option>
             </select>
           </div>
-          <div>
-            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">OBSERVACIONES</label>
-            <input type="text" id="ingreso-obs" placeholder="Opcional" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
-          </div>
         </div>
 
-        <!-- Pasaporte Drive -->
+        <!-- Soporte Drive -->
         <div style="background:var(--bg-2);border-radius:var(--radius-sm);padding:12px 14px;">
-          <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Pasaporte — Link de Google Drive</div>
-          <div id="ingreso-drive-hint" style="font-size:12px;color:var(--text-3);margin-bottom:8px;">Completa fecha y nombre del huésped para ver el nombre del archivo</div>
-          <div style="font-size:11px;color:var(--text-3);margin-bottom:8px;">📁 Carpeta: <a href="https://drive.google.com/drive/folders/1vKFvsUQtEYoRp2nBYAc6fdWKulmoDLMr" target="_blank" style="color:var(--accent);">Sapema / Pasaportes ↗</a> · Nombra el archivo: <strong>AAAAMMDD Nombre</strong></div>
-          <input type="text" id="ingreso-pasaporte-link" placeholder="https://drive.google.com/file/d/... (opcional)" oninput="verificarPasaporte()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
-          <div id="ingreso-pasaporte-status" style="display:none;margin-top:8px;"></div>
-        </div>
-
-      </div>
-      <div id="ingreso-msg" style="display:none;margin-top:12px;font-size:13px;padding:8px 12px;border-radius:var(--radius-sm);"></div>
-      <div style="display:flex;gap:8px;margin-top:20px;">
-        <button class="btn btn-primary" id="btn-ingreso-guardar" onclick="guardarIngreso()"><i class="ti ti-check"></i> Confirmar y guardar</button>
-        <button class="btn btn-secondary" onclick="cerrarModalIngreso()">Cancelar</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-overlay" id="modal-gasto" style="display:none;">
-    <div class="modal" style="max-width:520px;">
-      <div class="modal-title"><i class="ti ti-brand-google-drive"></i> Registrar factura / comprobante</div>
-      <div style="display:flex;flex-direction:column;gap:14px;margin-top:16px;">
-        <!-- PASO 1: Link de Drive -->
-        <div style="background:var(--bg-2);border-radius:var(--radius-sm);padding:12px 14px;">
-          <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">Paso 1 — Sube el PDF a Drive y pega el link aquí</div>
-          <div style="font-size:12px;color:var(--text-3);margin-bottom:10px;">📁 Carpeta correcta: <span id="gasto-carpeta-hint" style="font-weight:600;color:var(--accent);">Contabilidad Sapema › 2026 › 11. Noviembre</span></div>
-          <div style="display:flex;gap:8px;">
-            <input type="text" id="gasto-drive-link" placeholder="https://drive.google.com/file/d/..." style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
-            <button class="btn btn-secondary" onclick="extraerDesdeDrive()" style="white-space:nowrap;"><i class="ti ti-search"></i> Leer PDF</button>
-          </div>
-        </div>
-        <div id="gasto-extrayendo" style="display:none;padding:12px;background:var(--bg-2);border-radius:var(--radius-sm);font-size:13px;color:var(--text-2);">
-          <i class="ti ti-loader" style="animation:spin 1s linear infinite;"></i> Leyendo documento desde Drive...
-        </div>
-        <!-- ALERTA ARQUEO -->
-        <div id="gasto-arqueo-alerta" style="display:none;padding:10px 14px;border-radius:var(--radius-sm);border-left:3px solid #f59e0b;background:rgba(245,158,11,.1);font-size:13px;color:#92400e;"></div>
-        <!-- PASO 2: Campos -->
-        <div id="gasto-campos" style="display:none;flex-direction:column;gap:12px;">
-          <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;">Paso 2 — Confirma o corrige los datos</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-            <div>
-              <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">FECHA <span id="gasto-fecha-badge" style="font-size:10px;padding:1px 6px;border-radius:8px;"></span></label>
-              <input type="date" id="gasto-fecha" oninput="validarArqueo()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
-            </div>
-            <div>
-              <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">VALOR (COP) <span id="gasto-valor-badge" style="font-size:10px;padding:1px 6px;border-radius:8px;"></span></label>
-              <input type="number" id="gasto-valor" oninput="validarArqueo()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;">Soporte / Documento</div>
+            <div style="display:flex;gap:0;border:1px solid var(--border);border-radius:6px;overflow:hidden;font-size:11px;">
+              <button id="mov-btn-con-soporte" onclick="movSetSoporte(true)" style="padding:4px 10px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:11px;font-weight:600;transition:all .15s;">📎 Con soporte</button>
+              <button id="mov-btn-sin-soporte" onclick="movSetSoporte(false)" style="padding:4px 10px;border:none;cursor:pointer;font-family:'DM Sans',sans-serif;font-size:11px;font-weight:600;transition:all .15s;">🚫 Sin soporte</button>
             </div>
           </div>
-          <div>
-            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">PROVEEDOR / CONCEPTO</label>
-            <input type="text" id="gasto-estab" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+          <!-- Con soporte: link Drive -->
+          <div id="mov-soporte-si">
+            <input type="text" id="mov-drive-link" placeholder="https://drive.google.com/file/d/..." oninput="movVerificarDrive()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+            <div id="mov-drive-status" style="display:none;margin-top:6px;font-size:12px;"></div>
           </div>
-          <div>
-            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">CATEGORÍA</label>
-            <select id="gasto-cat" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;">
-              <option value="gasto">Gasto operativo</option>
-              <option value="bold_reserva">Bold reserva</option>
-              <option value="lote_cartagena">Lote Cartagena</option>
-              <option value="admon_naio">Admon Naió/Palomino</option>
-              <option value="honorarios">Honorarios</option>
-              <option value="transferencia_socio">Transferencia socio</option>
-              <option value="gasto_externo">Gasto externo</option>
-            </select>
-          </div>
-          <div>
-            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">OBSERVACIONES</label>
-            <input type="text" id="gasto-obs" placeholder="Opcional" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+          <!-- Sin soporte: por qué + deducible -->
+          <div id="mov-soporte-no" style="display:none;">
+            <input type="text" id="mov-sin-soporte-obs" placeholder="Explica por qué no hay soporte…" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;margin-bottom:8px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;user-select:none;">
+              <input type="checkbox" id="mov-no-deducible" checked style="width:15px;height:15px;cursor:pointer;accent-color:var(--red);">
+              <span>No deducible en renta</span>
+              <span style="font-size:11px;color:var(--text-3);">(sin factura = no deducible generalmente)</span>
+            </label>
           </div>
         </div>
+
+        <!-- Observaciones adicionales -->
+        <div>
+          <label style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:4px;">Observaciones adicionales</label>
+          <input type="text" id="mov-obs" placeholder="Opcional" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+        </div>
+
       </div>
-      <div id="gasto-msg" style="display:none;margin-top:12px;font-size:13px;padding:8px 12px;border-radius:var(--radius-sm);"></div>
+
+      <div id="mov-msg" style="display:none;margin-top:12px;font-size:13px;padding:8px 12px;border-radius:var(--radius-sm);"></div>
       <div style="display:flex;gap:8px;margin-top:20px;">
-        <button class="btn btn-primary" id="btn-gasto-guardar" onclick="guardarGasto()" style="display:none;"><i class="ti ti-check"></i> Confirmar y guardar</button>
-        <button class="btn btn-secondary" onclick="cerrarModalGasto()">Cancelar</button>
+        <button class="btn btn-primary" id="btn-mov-guardar" onclick="guardarMovimiento()"><i class="ti ti-check"></i> Confirmar y guardar</button>
+        <button class="btn btn-secondary" onclick="cerrarModalMovimiento()">Cancelar</button>
       </div>
     </div>
   </div>
