@@ -3857,10 +3857,26 @@ function renderLibro(){
     const xAbono=L.grupo.find(x=>x.id===a.reserva_id)||L.grupo[0];
     const abonoNeto=Math.max(0,v-bd);
     const distribAbono=getDistrib(xAbono);
+    // Pagos que corresponden a este abono (identificados por nota)
+    const notaAbono=`Abono ${i+1} · ${fdN(a.fecha)}`;
+    const pagosDeEsteAbono=L.pagos.filter(p=>p.nota&&p.nota.startsWith(notaAbono));
+    const yaSeRepartio=pagosDeEsteAbono.length>0;
+    const pagosMap={};pagosDeEsteAbono.forEach(p=>{pagosMap[p.beneficiario]=(pagosMap[p.beneficiario]||0)+numL(p.valor);});
+    const sociosAbono=[];
     distribAbono.filter(d=>d.t!=='costo'&&Math.abs(numL(d.v))>=0.5).forEach(d=>{
       const propLinea=numL(xAbono.neto)>0?numL(d.v)/numL(xAbono.neto):0;
-      filas+=`<div>${escN(nomBenef(d.n))}</div><div style="text-align:right;font-family:'DM Mono',monospace">${fmt(abonoNeto*propLinea)}</div>`;
+      const val=Math.round(abonoNeto*propLinea);
+      const benNombre=nomBenef(d.n);
+      const pagado=pagosMap[benNombre]||0;
+      sociosAbono.push({n:benNombre,v:val,pagado});
+      const checkmark=pagado>=val-1?'<span style="color:var(--green);margin-left:4px">✓</span>':'';
+      filas+=`<div>${escN(benNombre)}${checkmark}</div><div style="text-align:right;font-family:'DM Mono',monospace">${fmt(val)}</div>`;
     });
+    // Botón pagar todo de este abono de una vez
+    const sociosJSON=JSON.stringify(sociosAbono).replace(/"/g,'&quot;');
+    const btnPagar=yaSeRepartio
+      ?`<span style="font-size:11px;color:var(--green);display:flex;align-items:center;gap:4px"><i class="ti ti-check"></i> Repartido</span>`
+      :`<button onclick="pagarAbono('${a.id}','${a.fecha}',${i+1})" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid var(--green);background:var(--green-bg);color:var(--green);cursor:pointer;display:flex;align-items:center;gap:4px"><i class="ti ti-send"></i> Repartir a socios</button>`;
     h+=`<div style="background:#fff;border:1px solid #D6E6F2;border-radius:8px;padding:10px 12px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div><strong>Abono ${i+1}</strong> <span style="color:var(--text-3);font-size:12px">· ${fdN(a.fecha)}</span></div>
@@ -3869,7 +3885,10 @@ function renderLibro(){
       ${a.nota?`<div style="font-size:11px;color:var(--text-3)">${escN(a.nota)}</div>`:''}
       <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:0.4px;margin-top:6px">De este abono le corresponde a cada uno (${(prop*100).toFixed(1)}% de la reserva)</div>
       <div style="display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:12px;margin-top:4px">${filas}</div>
-      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);border-top:1px dashed #D6E6F2;margin-top:6px;padding-top:4px"><span>Acumulado abonado: ${fmt(acum)}</span><span>Saldo del huésped después de este abono: ${fmt(Math.max(0,L.totalBruto-acum))}</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px dashed #D6E6F2;margin-top:8px;padding-top:8px">
+        <span style="font-size:11px;color:var(--text-3)">Acumulado: ${fmt(acum)} · Saldo huésped: ${fmt(Math.max(0,L.totalBruto-acum))}</span>
+        ${btnPagar}
+      </div>
     </div>`;
   });
   h+=`<div style="display:grid;grid-template-columns:130px 1fr 1fr;gap:6px;margin-top:6px">
@@ -3985,6 +4004,42 @@ async function agregarPago(){
 async function borrarPago(id){
   if(!confirm('¿Eliminar este pago?'))return;
   try{await supaFetch('/rest/v1/reserva_pagos?id=eq.'+id,{method:'DELETE'});await refrescarLibro();}catch(e){alert('Error: '+e.message);}
+}
+
+// Registra de una vez los pagos a todos los socios de un abono
+async function pagarAbono(abonoId, fechaAbono, numAbono){
+  const r=todasReservas.find(x=>x.id===editandoId);if(!r)return;
+  const L=libroReserva(r);
+  const anclaId=(L.ancla||r).id;
+  const nota=`Abono ${numAbono} · ${fdN(fechaAbono)}`;
+  // Buscar el abono
+  const ab=L.abonos.find(a=>a.id===abonoId);if(!ab)return;
+  const xAbono=L.grupo.find(x=>x.id===ab.reserva_id)||L.grupo[0];
+  const abonoNeto=Math.max(0,numL(ab.valor)-numL(ab.bold));
+  const distribAbono=getDistrib(xAbono);
+  const socios=[];
+  distribAbono.filter(d=>d.t!=='costo'&&Math.abs(numL(d.v))>=0.5).forEach(d=>{
+    const propLinea=numL(xAbono.neto)>0?numL(d.v)/numL(xAbono.neto):0;
+    const val=Math.round(abonoNeto*propLinea);
+    if(val>0) socios.push({n:nomBenef(d.n),v:val});
+  });
+  if(!socios.length)return;
+  // Confirmar antes de repartir
+  const resumen=socios.map(s=>`${s.n}: ${fmt(s.v)}`).join('\n');
+  if(!confirm(`Repartir abono ${numAbono} (${fmt(ab.valor)}) a:\n\n${resumen}\n\n¿Continuar?`))return;
+  const btns=document.querySelectorAll(`[onclick*="pagarAbono('${abonoId}'"]`);
+  btns.forEach(b=>{b.disabled=true;b.innerHTML='<i class="ti ti-loader"></i> Guardando...';});
+  try{
+    await Promise.all(socios.map(s=>
+      supaFetch('/rest/v1/reserva_pagos',{method:'POST',body:JSON.stringify({
+        reserva_id:anclaId, fecha:fechaAbono, beneficiario:s.n, valor:s.v, nota
+      })})
+    ));
+    await refrescarLibro();
+  }catch(e){
+    btns.forEach(b=>{b.disabled=false;b.innerHTML='<i class="ti ti-send"></i> Repartir a socios';});
+    alert('Error: '+e.message);
+  }
 }
 
 // ── INIT: restaurar sesión o mostrar login ────────────────────────────────────
