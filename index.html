@@ -970,6 +970,7 @@
       <div style="font-size:14px;font-weight:600;">Contabilidad Sapema SAS</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-secondary btn-sm" onclick="exportarFlujoCaja()"><i class="ti ti-download"></i> Exportar Excel</button>
+        <button class="btn btn-secondary btn-sm" onclick="abrirModalIngreso()" style="color:#059669;border-color:#059669;"><i class="ti ti-cash"></i> Registrar ingreso</button>
         <button class="btn btn-primary btn-sm" onclick="abrirModalGasto()"><i class="ti ti-upload"></i> Cargar factura</button>
       </div>
     </div>
@@ -1008,6 +1009,7 @@
             <select id="fc-cat" onchange="renderFlujoCaja()" style="font-size:12px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;">
               <option value="">Todas</option>
               <option value="bold_reserva">BOLD Reserva</option>
+              <option value="reserva_extranjero">Reserva extranjero</option>
               <option value="admon_naio">Admon Naio</option>
               <option value="lote_cartagena">Lote Cartagena</option>
               <option value="honorarios">Honorarios</option>
@@ -4284,6 +4286,7 @@ function poblarMesesFlujo(){
 
 const CAT_LABEL={
   bold_reserva:'BOLD Reserva',
+  reserva_extranjero:'Reserva extranjero',
   admon_naio:'Admon Naio',
   lote_cartagena:'Lote Cartagena',
   honorarios:'Honorarios',
@@ -4294,6 +4297,7 @@ const CAT_LABEL={
 };
 const CAT_COLOR={
   bold_reserva:'rgba(99,102,241,.12)',
+  reserva_extranjero:'rgba(16,185,129,.15)',
   admon_naio:'rgba(234,179,8,.15)',
   lote_cartagena:'rgba(249,115,22,.15)',
   honorarios:'rgba(168,85,247,.15)',
@@ -4303,6 +4307,7 @@ const CAT_COLOR={
 };
 const CAT_TEXT={
   bold_reserva:'#6366f1',
+  reserva_extranjero:'#059669',
   admon_naio:'#ca8a04',
   lote_cartagena:'#ea580c',
   honorarios:'#9333ea',
@@ -4405,6 +4410,7 @@ function abrirEditFC(id){
   document.getElementById('efc-cat').value=r.categoria||'gasto';
   document.getElementById('efc-obs').value=r.observaciones||'';
   document.getElementById('efc-siigo').value=r.codigo_siigo||'';
+  document.getElementById('efc-pasaporte-url').value=r.pasaporte_url||r.factura_url||'';
   const msg=document.getElementById('efc-msg');
   msg.style.display='none';
   document.getElementById('modal-edit-fc').style.display='flex';
@@ -4423,6 +4429,7 @@ async function guardarEdicionFC(){
     categoria:document.getElementById('efc-cat').value||null,
     observaciones:document.getElementById('efc-obs').value||null,
     codigo_siigo:document.getElementById('efc-siigo').value||null,
+    pasaporte_url:document.getElementById('efc-pasaporte-url').value||null,
   };
   const msg=document.getElementById('efc-msg');
   msg.style.display='none';
@@ -4703,6 +4710,99 @@ function exportarFlujoCaja(){
 // ── Hook en confirmarPago para auto-registrar BOLD en flujo ──────────────────
 const _origConfirmarPago=typeof confirmarPago==='function'?confirmarPago:null;
 // Se llama después de que confirmarPago ya guardó — lo hacemos en un wrapper al final del script
+
+// ── Modal de ingreso (reservas extranjeros con pasaporte) ─────────────────────
+const DRIVE_FOLDER_PASAPORTES='1vKFvsUQtEYoRp2nBYAc6fdWKulmoDLMr';
+let _ingresoDriveUrl=null;
+
+function abrirModalIngreso(){
+  _ingresoDriveUrl=null;
+  const hoy=new Date().toISOString().split('T')[0];
+  document.getElementById('ingreso-fecha').value=hoy;
+  document.getElementById('ingreso-valor').value='';
+  document.getElementById('ingreso-huesped').value='';
+  document.getElementById('ingreso-prop').value='M1';
+  document.getElementById('ingreso-obs').value='';
+  document.getElementById('ingreso-pasaporte-link').value='';
+  document.getElementById('ingreso-pasaporte-status').style.display='none';
+  document.getElementById('ingreso-pasaporte-status').innerHTML='';
+  document.getElementById('ingreso-msg').style.display='none';
+  document.getElementById('btn-ingreso-guardar').disabled=false;
+  document.getElementById('btn-ingreso-guardar').innerHTML='<i class="ti ti-check"></i> Confirmar y guardar';
+  document.getElementById('modal-ingreso').style.display='flex';
+}
+function cerrarModalIngreso(){ document.getElementById('modal-ingreso').style.display='none'; }
+
+function ingresoDriveNombre(){
+  const fecha=(document.getElementById('ingreso-fecha').value||'').replace(/-/g,'');
+  const huesped=(document.getElementById('ingreso-huesped').value||'').trim().toUpperCase();
+  return fecha&&huesped?`${fecha} ${huesped}`:null;
+}
+
+function actualizarDriveHint(){
+  const nombre=ingresoDriveNombre();
+  const hint=document.getElementById('ingreso-drive-hint');
+  if(nombre) hint.textContent=`Nombre del archivo en Drive: "${nombre}"`;
+  else hint.textContent='Completa fecha y nombre del huésped para ver el nombre del archivo';
+}
+
+function verificarPasaporte(){
+  const link=document.getElementById('ingreso-pasaporte-link').value.trim();
+  const status=document.getElementById('ingreso-pasaporte-status');
+  if(!link){ status.style.display='none'; _ingresoDriveUrl=null; return; }
+  const m=link.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+  if(!m){ status.style.cssText='display:block;padding:8px 12px;border-radius:var(--radius-sm);background:rgba(239,68,68,.1);color:var(--red);font-size:12px;';
+    status.innerHTML='⚠ Link inválido — debe ser un link de Google Drive'; _ingresoDriveUrl=null; return; }
+  _ingresoDriveUrl=`https://drive.google.com/file/d/${m[1]}/view?usp=sharing`;
+  status.style.cssText='display:block;padding:8px 12px;border-radius:var(--radius-sm);background:rgba(16,185,129,.1);color:#059669;font-size:12px;';
+  status.innerHTML=`✅ Pasaporte vinculado — <a href="${_ingresoDriveUrl}" target="_blank" style="color:#059669;">Ver en Drive ↗</a>`;
+}
+
+async function guardarIngreso(){
+  const fecha=document.getElementById('ingreso-fecha').value;
+  const valor=parseFloat(document.getElementById('ingreso-valor').value);
+  const huesped=document.getElementById('ingreso-huesped').value.trim();
+  const prop=document.getElementById('ingreso-prop').value;
+  const obs=document.getElementById('ingreso-obs').value.trim();
+  const msgEl=document.getElementById('ingreso-msg');
+  const btn=document.getElementById('btn-ingreso-guardar');
+
+  if(!fecha||!valor||!huesped){
+    msgEl.style.cssText='display:block;background:rgba(239,68,68,.1);color:var(--red);border-radius:6px;padding:8px 12px;font-size:13px;';
+    msgEl.textContent='Completa fecha, valor y nombre del huésped.'; return;
+  }
+
+  btn.disabled=true; btn.innerHTML='<i class="ti ti-loader"></i> Guardando...';
+
+  const detalle=`${prop} - ${huesped.toUpperCase()} (extranjero)`;
+  const obsCompleta=[obs,'Pasaporte extranjero','100% ingresos Sapema son huéspedes extranjeros'].filter(Boolean).join(' · ');
+
+  try{
+    await supaFetch('/rest/v1/flujo_caja',{method:'POST',body:JSON.stringify({
+      fecha, tipo:'ingreso', valor,
+      detalle,
+      categoria:'reserva_extranjero',
+      observaciones:obsCompleta,
+      pasaporte_url:_ingresoDriveUrl||null,
+      created_by:currentUser?.email||''
+    })});
+
+    msgEl.style.cssText='display:block;background:rgba(16,185,129,.1);color:#059669;border-radius:6px;padding:8px 12px;font-size:13px;';
+    msgEl.innerHTML='✓ Ingreso registrado.'
+      +(_ingresoDriveUrl?` <a href="${_ingresoDriveUrl}" target="_blank" style="color:#059669;">Ver pasaporte ↗</a>`:'')
+      +(! _ingresoDriveUrl?'<br><span style="font-size:11px;opacity:.8;">Puedes editar el registro para agregar el pasaporte después.</span>':'');
+
+    btn.innerHTML='<i class="ti ti-check"></i> Guardado';
+    await loadFlujoCaja();
+    renderFlujoCaja();
+    poblarMesesFlujo();
+    setTimeout(()=>cerrarModalIngreso(), 2500);
+  }catch(e){
+    msgEl.style.cssText='display:block;background:rgba(239,68,68,.1);color:var(--red);border-radius:6px;padding:8px 12px;font-size:13px;';
+    msgEl.textContent='Error: '+e.message;
+    btn.disabled=false; btn.innerHTML='<i class="ti ti-check"></i> Confirmar y guardar';
+  }
+}
 </script>
 
 
@@ -4738,6 +4838,7 @@ const _origConfirmarPago=typeof confirmarPago==='function'?confirmarPago:null;
             <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">CATEGORÍA</label>
             <select id="efc-cat" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;">
               <option value="bold_reserva">Bold reserva</option>
+              <option value="reserva_extranjero">Reserva extranjero</option>
               <option value="lote_cartagena">Lote Cartagena</option>
               <option value="admon_naio">Admon Naió/Palomino</option>
               <option value="honorarios">Honorarios</option>
@@ -4755,6 +4856,10 @@ const _origConfirmarPago=typeof confirmarPago==='function'?confirmarPago:null;
           <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">CÓDIGO SIIGO</label>
           <input type="text" id="efc-siigo" placeholder="Opcional" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
         </div>
+        <div>
+          <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">LINK PASAPORTE / SOPORTE (Drive)</label>
+          <input type="text" id="efc-pasaporte-url" placeholder="https://drive.google.com/file/d/..." style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+        </div>
       </div>
       <div id="efc-msg" style="display:none;margin-top:12px;font-size:13px;padding:8px 12px;border-radius:var(--radius-sm);"></div>
       <div style="display:flex;gap:8px;margin-top:20px;">
@@ -4765,6 +4870,63 @@ const _origConfirmarPago=typeof confirmarPago==='function'?confirmarPago:null;
   </div>
 
   <!-- MODAL CARGAR FACTURA -->
+  <!-- ── Modal de ingreso extranjero ─────────────────────────────────────── -->
+  <div class="modal-overlay" id="modal-ingreso" style="display:none;">
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-title"><i class="ti ti-cash"></i> Registrar ingreso — Huésped extranjero</div>
+      <div style="display:flex;flex-direction:column;gap:14px;margin-top:16px;">
+
+        <!-- Campos principales -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div>
+            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">FECHA</label>
+            <input type="date" id="ingreso-fecha" oninput="actualizarDriveHint()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+          </div>
+          <div>
+            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">VALOR (COP)</label>
+            <input type="number" id="ingreso-valor" placeholder="2249515" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+          </div>
+        </div>
+
+        <div>
+          <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">NOMBRE DEL HUÉSPED</label>
+          <input type="text" id="ingreso-huesped" placeholder="Ej: John Smith" oninput="actualizarDriveHint()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div>
+            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">PROPIEDAD</label>
+            <select id="ingreso-prop" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;">
+              <option value="M1">M1</option>
+              <option value="Villa L3">Villa L3</option>
+              <option value="GO">GO</option>
+              <option value="H4">H4</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:12px;color:var(--text-3);font-weight:600;display:block;margin-bottom:4px;">OBSERVACIONES</label>
+            <input type="text" id="ingreso-obs" placeholder="Opcional" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+          </div>
+        </div>
+
+        <!-- Pasaporte Drive -->
+        <div style="background:var(--bg-2);border-radius:var(--radius-sm);padding:12px 14px;">
+          <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Pasaporte — Link de Google Drive</div>
+          <div id="ingreso-drive-hint" style="font-size:12px;color:var(--text-3);margin-bottom:8px;">Completa fecha y nombre del huésped para ver el nombre del archivo</div>
+          <div style="font-size:11px;color:var(--text-3);margin-bottom:8px;">📁 Carpeta: <a href="https://drive.google.com/drive/folders/1vKFvsUQtEYoRp2nBYAc6fdWKulmoDLMr" target="_blank" style="color:var(--accent);">Sapema / Pasaportes ↗</a> · Nombra el archivo: <strong>AAAAMMDD Nombre</strong></div>
+          <input type="text" id="ingreso-pasaporte-link" placeholder="https://drive.google.com/file/d/... (opcional)" oninput="verificarPasaporte()" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;font-size:13px;box-sizing:border-box;">
+          <div id="ingreso-pasaporte-status" style="display:none;margin-top:8px;"></div>
+        </div>
+
+      </div>
+      <div id="ingreso-msg" style="display:none;margin-top:12px;font-size:13px;padding:8px 12px;border-radius:var(--radius-sm);"></div>
+      <div style="display:flex;gap:8px;margin-top:20px;">
+        <button class="btn btn-primary" id="btn-ingreso-guardar" onclick="guardarIngreso()"><i class="ti ti-check"></i> Confirmar y guardar</button>
+        <button class="btn btn-secondary" onclick="cerrarModalIngreso()">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="modal-gasto" style="display:none;">
     <div class="modal" style="max-width:520px;">
       <div class="modal-title"><i class="ti ti-brand-google-drive"></i> Registrar factura / comprobante</div>
