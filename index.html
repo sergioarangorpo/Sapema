@@ -3853,22 +3853,13 @@ function renderLibro(){
     const prop=L.totalBruto>0?v/L.totalBruto:0;
     let filas='';
     if(bd>0)filas+=`<div>Comisión BOLD</div><div style="text-align:right;color:var(--red)">-${fmt(bd)}</div>`;
-    // Distribuir el abono línea por línea — cada registro del grupo recibe
-    // su porción proporcional a su bruto, y se aplica getDistrib() a ESA línea
-    // (así Nico solo ve Nicolás, bolsa solo ve JD Bridge + Sergio + Santiago)
-    L.grupo.forEach(x=>{
-      const frac=L.totalBruto>0?numL(x.bruto)/L.totalBruto:0;
-      const vLinea=(v-bd)*frac; // neto del abono asignado a esta línea
-      if(vLinea<0.5)return;
-      const etiq=L.grupo.length>1?(x.semana==='Nico'?'Semana Nico':'Bolsa'):'';
-      if(etiq) filas+=`<div style="color:var(--text-3);font-style:italic;font-size:10px;margin-top:4px;grid-column:1/-1">${etiq}</div>`;
-      // Reconstruir rc con el neto proporcional para getDistrib
-      const rc={...x};
-      const distribLinea=getDistrib(rc);
-      distribLinea.filter(d=>d.t!=='costo'&&Math.abs(numL(d.v))>=0.5).forEach(d=>{
-        const propLinea=numL(x.neto)>0?numL(d.v)/numL(x.neto):0;
-        filas+=`<div>${escN(nomBenef(d.n))}</div><div style="text-align:right;font-family:'DM Mono',monospace">${fmt(vLinea*propLinea)}</div>`;
-      });
+    // Distribuir solo según los socios de la línea a la que pertenece este abono
+    const xAbono=L.grupo.find(x=>x.id===a.reserva_id)||L.grupo[0];
+    const abonoNeto=Math.max(0,v-bd);
+    const distribAbono=getDistrib(xAbono);
+    distribAbono.filter(d=>d.t!=='costo'&&Math.abs(numL(d.v))>=0.5).forEach(d=>{
+      const propLinea=numL(xAbono.neto)>0?numL(d.v)/numL(xAbono.neto):0;
+      filas+=`<div>${escN(nomBenef(d.n))}</div><div style="text-align:right;font-family:'DM Mono',monospace">${fmt(abonoNeto*propLinea)}</div>`;
     });
     h+=`<div style="background:#fff;border:1px solid #D6E6F2;border-radius:8px;padding:10px 12px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
