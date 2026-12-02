@@ -1634,29 +1634,37 @@ async function guardarCruzada(){
   const bolsaValorH=document.getElementById('cr-bolsa-valor').value;
   const nicoValor=nicoValorH?parseFloat(nicoValorH):parseFloat((document.getElementById('cr-nico-valor-display').value||'').replace(/\./g,'').replace(',','.'))||0;
   const bolsaValor=bolsaValorH?parseFloat(bolsaValorH):parseFloat((document.getElementById('cr-bolsa-valor-display').value||'').replace(/\./g,'').replace(',','.'))||0;
-  if(!huesped||!entrada||!salida||nicoValor===0||bolsaValor===0){
-    showMsg('r-msg','Completa todos los campos incluyendo nombre y valores de ambos bloques.','info');return;
+  // Uso de socio: no hay valores; se guardan los dos bloques en $0 como "No paga"
+  const usoSocio=document.getElementById('r-uso-socio').checked;
+  if(usoSocio&&!document.getElementById('r-socio-nombre').value){showMsg('r-msg','Selecciona el socio que usará la propiedad.','info');return;}
+  if(!huesped||!entrada||!salida||(!usoSocio&&(nicoValor===0||bolsaValor===0))){
+    showMsg('r-msg','Completa todos los campos incluyendo nombre y valores de ambos bloques. Si es uso de socio activa el toggle 🏠.','info');return;
   }
   const feeTipo=document.getElementById('cr-nico-fee-tipo').value;
-  let feeResort=feeTipo==='otro'?(parseFloat(document.getElementById('cr-nico-fee-custom').value)||0):nicoNoches*personas*parseInt(feeTipo);
+  let feeResort=usoSocio?0:(feeTipo==='otro'?(parseFloat(document.getElementById('cr-nico-fee-custom').value)||0):nicoNoches*personas*parseInt(feeTipo));
+  const vNico=usoSocio?0:nicoValor, vBolsa=usoSocio?0:bolsaValor, estadoCr=usoSocio?'no_paga':'pendiente';
+  const idNico=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():undefined;
   const btn=document.getElementById('btn-guardar-cruzada');
+  if(btn.disabled)return;
   btn.disabled=true;btn.innerHTML='<i class="ti ti-loader"></i> Guardando...';
   try{
     // Save Nico block
     await supaFetch('/rest/v1/reservas',{method:'POST',body:JSON.stringify({
-      prop:'M1',tipo,huesped:huesped.toUpperCase(),entrada,salida,
-      bruto:nicoValor,comision:0,comision_pasarela:0,neto:nicoValor,
+      id:idNico,prop:'M1',tipo,huesped:huesped.toUpperCase(),entrada,salida,
+      bruto:vNico,comision:0,comision_pasarela:0,neto:vNico,
       personas,noches:nicoNoches,aseo:0,semana:'Nico',santi_m1:null,
-      fee_resort_historico:feeResort,estado_pago:'pendiente'
+      fee_resort_historico:feeResort,estado_pago:estadoCr
     })});
     // Save Bolsa block
     await supaFetch('/rest/v1/reservas',{method:'POST',body:JSON.stringify({
       prop:'M1',tipo,huesped:huesped.toUpperCase(),entrada,salida,
-      bruto:bolsaValor,comision:0,comision_pasarela:0,neto:bolsaValor,
+      bruto:vBolsa,comision:0,comision_pasarela:0,neto:vBolsa,
       personas,noches:bolsaNoches,aseo:0,semana:'bolsa',santi_m1:santi,
-      fee_resort_historico:0,estado_pago:'pendiente'
+      fee_resort_historico:0,estado_pago:estadoCr
     })});
-    showMsg('r-msg','Reserva cruzada guardada — 2 registros creados correctamente.','success');
+    // Novedad para Naio: una sola reserva con el total de noches
+    try{if(idNico)await registrarMovNaio('alta',{id:idNico,prop:'M1',huesped:huesped.toUpperCase(),entrada,salida,noches:nicoNoches+bolsaNoches,personas});}catch(e3){}
+    showMsg('r-msg',usoSocio?'Uso de socio registrado 🏠 — '+nicoNoches+' noche(s) de Nicolás y '+bolsaNoches+' de bolsa, sin cobro. Quedó como novedad para Naio.':'Reserva cruzada guardada — 2 registros creados correctamente. Quedó como novedad para Naio.','success');
     limpiarForm();await loadReservas();
   }catch(err){showMsg('r-msg','Error: '+err.message,'danger');}
   finally{btn.disabled=false;btn.innerHTML='<i class="ti ti-check"></i> Guardar reserva cruzada';}
