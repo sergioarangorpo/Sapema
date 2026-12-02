@@ -3900,12 +3900,17 @@ function renderLibro(){
     <input type="text" id="lb-ab-nota" placeholder="Nota (opcional): comprobante, medio de pago" style="${inp}">
     <button class="btn btn-blue btn-sm" id="lb-ab-btn" onclick="agregarAbono()"><i class="ti ti-plus"></i> Registrar abono</button>
   </div>`;
-  // Cuadro por beneficiario
+  // Cuadro por beneficiario — solo los socios de ESTA línea (r), no del grupo cruzado
   h+=tit('Cuánto va para cada uno');
+  const obligLinea={};
+  getDistrib(r).filter(d=>d.t!=='costo'&&Math.abs(numL(d.v))>=0.5).forEach(d=>{
+    const k=nomBenef(d.n);obligLinea[k]=(obligLinea[k]||0)+numL(d.v);
+  });
+  const benefsLinea=Object.keys(obligLinea);
   const propAb=L.totalBruto>0?Math.min(1,L.totalAbonado/L.totalBruto):0;
   h+='<div style="overflow-x:auto"><table style="width:100%;font-size:12px;background:#fff;border-radius:8px"><thead><tr><th style="text-align:left">Beneficiario</th><th style="text-align:right">Total reserva</th><th style="text-align:right">Según lo abonado</th><th style="text-align:right">Pagado</th><th style="text-align:right">Pendiente total</th></tr></thead><tbody>';
   let tO=0;
-  L.benefs.forEach(k=>{const o=L.oblig[k]||0,pg=L.pagadoPor[k]||0,pe=o-pg;tO+=o;
+  benefsLinea.forEach(k=>{const o=obligLinea[k]||0,pg=L.pagadoPor[k]||0,pe=o-pg;tO+=o;
     h+=`<tr><td>${escN(k)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(o)}</td><td style="text-align:right;font-family:'DM Mono',monospace;color:var(--text-3)">${fmt(o*propAb)}</td><td style="text-align:right;font-family:'DM Mono',monospace;color:var(--green)">${fmt(pg)}</td><td style="text-align:right;font-family:'DM Mono',monospace;font-weight:600;color:${pe>0.5?'var(--orange)':pe<-0.5?'var(--red)':'var(--green)'}">${fmt(pe)}</td></tr>`;});
   h+=`<tr style="font-weight:600;border-top:1px solid var(--border)"><td>Total</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(tO)}</td><td style="text-align:right;font-family:'DM Mono',monospace;color:var(--text-3)">${fmt(tO*propAb)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(L.totalPagado)}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(tO-L.totalPagado)}</td></tr></tbody></table></div>`;
   h+=`<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:6px"><span>${L.boldAbonos>0?'BOLD descontado: '+fmt(L.boldAbonos):''}</span><span>En caja sin repartir: <strong style="font-family:'DM Mono',monospace;color:${L.enCaja<-0.5?'var(--red)':'var(--text)'}">${fmt(L.enCaja)}</strong></span></div>`;
@@ -3913,7 +3918,7 @@ function renderLibro(){
   h+=tit('Pagos hechos');
   if(!L.pagos.length)h+='<div style="font-size:12px;color:var(--text-3)">Aún no hay pagos registrados.</div>';
   else h+='<table style="width:100%;font-size:12px;background:#fff;border-radius:8px"><tbody>'+L.pagos.map(p=>`<tr><td>${fdN(p.fecha)}</td><td>${escN(p.beneficiario)}${p.nota?' <span style="color:var(--text-3)">· '+escN(p.nota)+'</span>':''}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(p.valor)}</td><td style="width:24px"><button onclick="borrarPago('${p.id}')" title="Eliminar pago" style="border:none;background:none;color:var(--red);cursor:pointer"><i class="ti ti-trash"></i></button></td></tr>`).join('')+'</tbody></table>';
-  const opts=L.benefs.filter(k=>L.oblig[k]).map(k=>`<option value="${escN(k)}" data-pend="${Math.max(0,Math.round(Math.min((L.oblig[k]||0)-(L.pagadoPor[k]||0),L.enCaja)))}">${escN(k)}</option>`).join('');
+  const opts=benefsLinea.map(k=>`<option value="${escN(k)}" data-pend="${Math.max(0,Math.round(Math.min((obligLinea[k]||0)-(L.pagadoPor[k]||0),L.enCaja)))}">${escN(k)}</option>`).join('');
   h+=`<div style="display:grid;grid-template-columns:130px 1fr 1fr;gap:6px;margin-top:6px">
     <input type="date" id="lb-pg-fecha" value="${hoyL()}" style="${inp}">
     <select id="lb-pg-benef" onchange="onPagoBenefChange()" style="${inp}"><option value="">¿A quién le pagas?</option>${opts}</select>
