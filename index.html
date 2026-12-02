@@ -3857,10 +3857,10 @@ function renderLibro(){
     const xAbono=L.grupo.find(x=>x.id===a.reserva_id)||L.grupo[0];
     const abonoNeto=Math.max(0,v-bd);
     const distribAbono=getDistrib(xAbono);
-    // Pagos que corresponden a este abono (identificados por nota)
+    // Pagos que corresponden a este abono: por nota exacta O si el total pagado cubre este acumulado
     const notaAbono=`Abono ${i+1} · ${fdN(a.fecha)}`;
     const pagosDeEsteAbono=L.pagos.filter(p=>p.nota&&p.nota.startsWith(notaAbono));
-    const yaSeRepartio=pagosDeEsteAbono.length>0;
+    const yaSeRepartio=pagosDeEsteAbono.length>0||(L.totalPagado>=acum-0.5);
     const pagosMap={};pagosDeEsteAbono.forEach(p=>{pagosMap[p.beneficiario]=(pagosMap[p.beneficiario]||0)+numL(p.valor);});
     const sociosAbono=[];
     distribAbono.filter(d=>d.t!=='costo'&&Math.abs(numL(d.v))>=0.5).forEach(d=>{
