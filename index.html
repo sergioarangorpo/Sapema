@@ -4592,10 +4592,12 @@ function movVerificarDrive(){
   const link=document.getElementById('mov-drive-link').value.trim();
   const status=document.getElementById('mov-drive-status');
   if(!link){ status.style.display='none'; return; }
-  const m=link.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+  const m=link.match(/\/d\/([a-zA-Z0-9_-]{20,})/)||link.match(/[?&]id=([a-zA-Z0-9_-]{20,})/);
   if(!m){
     status.style.cssText='display:block;padding:6px 10px;border-radius:6px;background:rgba(239,68,68,.1);color:var(--red);font-size:12px;';
-    status.textContent='⚠ Link inválido — debe ser un link de Google Drive'; return;
+    status.textContent=/\/folders\//.test(link)
+      ?'⚠ Ese es el link de la carpeta. Selecciona el archivo en Drive, dale al ícono de enlace (Copiar enlace) y pega ese.'
+      :'⚠ Link inválido — debe ser el enlace de un archivo de Google Drive (Copiar enlace sobre el archivo)'; return;
   }
   const url=`https://drive.google.com/file/d/${m[1]}/view?usp=sharing`;
   status.style.cssText='display:block;padding:6px 10px;border-radius:6px;background:rgba(16,185,129,.1);color:#059669;font-size:12px;';
@@ -4646,7 +4648,7 @@ async function guardarMovimiento(){
 
   if(_movConSoporte){
     const link=document.getElementById('mov-drive-link').value.trim();
-    const m=link.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+    const m=link.match(/\/d\/([a-zA-Z0-9_-]{20,})/)||link.match(/[?&]id=([a-zA-Z0-9_-]{20,})/);
     if(m) driveUrl=`https://drive.google.com/file/d/${m[1]}/view?usp=sharing`;
   } else {
     const sinObs=document.getElementById('mov-sin-soporte-obs').value.trim();
