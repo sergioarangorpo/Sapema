@@ -1099,6 +1099,7 @@
       <div style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">P&amp;L por estrategia</div><div style="position:relative;height:230px;"><canvas id="tr-ch-est"></canvas></div></div>
       <div class="inv-span3" style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">P&amp;L por semana</div><div style="position:relative;height:200px;"><canvas id="tr-ch-sem"></canvas></div></div>
     </div>
+    <div id="tr-huerfanas" style="display:none;margin-bottom:12px;padding:10px 14px;border:1px dashed var(--border);border-radius:var(--radius-sm);font-size:12px;color:var(--text-2);"></div>
     <div id="tr-tabla-wrap" class="table-wrap" style="display:none;">
       <table style="width:100%;border-collapse:collapse;font-size:13px;">
         <thead><tr style="background:var(--bg-2);">
@@ -5230,7 +5231,7 @@ async function invRenderCharts(rows,total){
 // ── Trading: diario de operaciones ───────────────────────────────────────────
 const TR_MULT_FUT={ES:50,MES:5,NQ:20,MNQ:2,YM:5,MYM:0.5,RTY:50,M2K:5,CL:1000,MCL:100,GC:100,MGC:10,SI:5000,NG:10000,ZB:1000,ZN:1000,ZC:50,ZS:50,ZW:50,'6E':125000,BTC:5,MBT:0.1};
 const TR_LARGO=['NU','NKE','IBIT'];
-let _trFills=[], _trNotas={}, _trCiclos=[], _trSyncTs=0, _trCh={}, _trClaveActual=null;
+let _trHuerfanas=[], _trFills=[], _trNotas={}, _trCiclos=[], _trSyncTs=0, _trCh={}, _trClaveActual=null;
 
 function trTipo(a){ a=(a||'').toUpperCase(); if(a.includes('OPTION')) return a.includes('FUTURE')?'Opción fut.':'Opción'; if(a.includes('FUTURE')) return 'Futuro'; return 'Acción/ETF'; }
 function trMult(f){
@@ -5251,7 +5252,7 @@ function trParseOrders(orders){
       const lado=bs.startsWith('BUY')?'BUY':bs.startsWith('SELL')?'SELL':null; if(!lado||!l.Symbol) return;
       const precio=parseFloat(l.ExecutionPrice)||parseFloat(o.FilledPrice)||0;
       out.push({id:`${o.OrderID}#${i}`,order_id:String(o.OrderID),cuenta:o.AccountID||null,cerrada:hora,simbolo:l.Symbol,lado,
-        tipo_activo:l.AssetType||null,cantidad:q,precio,comision:i===0?(parseFloat(o.CommissionFee)||0):0,raw:i===0?o:null});
+        tipo_activo:l.AssetType||null,efecto:String(l.OpenOrClose||'').toUpperCase()||null,cantidad:q,precio,comision:i===0?(parseFloat(o.CommissionFee)||0):0,raw:i===0?o:null});
     });
   });
   return out;
@@ -5260,13 +5261,18 @@ function trParseOrders(orders){
 // Agrupa ejecuciones en operaciones: de posición 0 a posición 0 (soporta largas, cortas, escalonadas y cruces)
 function trCiclos(fills){
   const porSim={}; fills.forEach(f=>{ (porSim[f.simbolo]=porSim[f.simbolo]||[]).push(f); });
-  const ciclos=[];
+  const ciclos=[], huerfanas=[];
   Object.keys(porSim).forEach(sim=>{
     const arr=porSim[sim].slice().sort((a,b)=>new Date(a.cerrada)-new Date(b.cerrada)||String(a.id).localeCompare(String(b.id)));
     const mult=trMult(arr[0]); let pos=0, cur=null;
     const nuevo=f=>({simbolo:sim,tipo:trTipo(f.tipo_activo),mult,fills:[],apertura:f.cerrada,cierre:null,dir:0,entQty:0,entVal:0,salQty:0,salVal:0,comision:0,cash:0,estado:'Abierta'});
     arr.forEach(f=>{
       let q=(f.lado==='BUY'?1:-1)*f.cantidad; const q0=Math.abs(q), com=parseFloat(f.comision)||0, px=parseFloat(f.precio)||0;
+      if(f.efecto==='CLOSE'){   // un cierre solo puede cerrar lo que el historial conoce; el resto es de una apertura anterior a la ventana
+        const cerrable=(pos!==0&&Math.sign(q)!==Math.sign(pos))?Math.min(Math.abs(q),Math.abs(pos)):0;
+        if(q0-cerrable>1e-9) huerfanas.push({simbolo:sim,lado:f.lado,cantidad:q0-cerrable,precio:px,cerrada:f.cerrada});
+        q=Math.sign(q)*cerrable;
+      }
       while(Math.abs(q)>1e-9){
         if(!cur){ cur=nuevo(f); cur.dir=Math.sign(q); }
         let parte=q;
@@ -5289,7 +5295,9 @@ function trCiclos(fills){
     c.dias=cerrada?Math.max(0,(new Date(c.cierre)-new Date(c.apertura))/86400000):null;
     c.clave=c.simbolo+'|'+c.apertura; c.lado=c.dir>0?'Larga':'Corta';
   });
-  return ciclos.sort((a,b)=>new Date(b.apertura)-new Date(a.apertura));
+  ciclos.sort((a,b)=>new Date(b.apertura)-new Date(a.apertura));
+  ciclos.huerfanas=huerfanas;
+  return ciclos;
 }
 
 function trStats(cs){
@@ -5308,12 +5316,12 @@ function trMsg(txt,tipo){ const el=document.getElementById('tr-msg'); if(!el) re
 async function trCargarDB(){
   const fills=[]; let off=0;
   for(let i=0;i<30;i++){
-    const r=await supaFetch(`/rest/v1/ts_fills?select=id,order_id,cerrada,simbolo,lado,tipo_activo,cantidad,precio,comision&order=cerrada.asc&limit=1000&offset=${off}`);
+    const r=await supaFetch(`/rest/v1/ts_fills?select=id,order_id,cerrada,simbolo,lado,tipo_activo,efecto,cantidad,precio,comision&order=cerrada.asc&limit=1000&offset=${off}`);
     if(!r||!r.length) break; fills.push(...r); if(r.length<1000) break; off+=1000;
   }
   _trFills=fills;
   const notas=await supaFetch('/rest/v1/ts_notas?select=*&limit=1000'); _trNotas={}; (notas||[]).forEach(n=>_trNotas[n.clave]=n);
-  _trCiclos=trCiclos(_trFills);
+  _trCiclos=trCiclos(_trFills); _trHuerfanas=_trCiclos.huerfanas||[];
 }
 
 async function trSincronizar(manual){
@@ -5397,6 +5405,13 @@ function trRender(){
   const sk=Object.keys(porS).sort();
   trChart('tr-ch-sem','bar',sk.map(k=>'Sem. '+new Date(k+'T12:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'short'})),[{data:sk.map(k=>Math.round(porS[k]*100)/100),backgroundColor:sk.map(k=>porS[k]>=0?'#22c55e':'#C0392B'),borderRadius:3}],
     {plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+trUsd(c.raw)}}},scales:{x:{grid:{display:false},ticks:{font:{size:10}}},y:{grid:{color:'#F0EDE8'},ticks:{font:{size:10},callback:v=>trUsd(v,0)}}}});
+
+  // Cierres sin apertura en el historial
+  const hu=document.getElementById('tr-huerfanas'), hf=_trHuerfanas.filter(h=>document.getElementById('tr-libro').value==='todos'||!TR_LARGO.includes(h.simbolo));
+  if(hf.length){ hu.style.display='block';
+    hu.innerHTML='<strong>Cierres de posiciones abiertas antes del historial</strong> (no entran en las estadísticas porque no se conoce su compra): '+
+      hf.slice().sort((a,b)=>new Date(a.cerrada)-new Date(b.cerrada)).map(h=>`${h.simbolo} ${h.cantidad} @ ${trUsd(h.precio)} <span style="color:var(--text-3);">(${trFecha(h.cerrada)})</span>`).join(' · '); }
+  else hu.style.display='none';
 
   // Tabla
   const td='padding:10px 14px;border-bottom:1px solid var(--border);';
