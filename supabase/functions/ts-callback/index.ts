@@ -14,13 +14,18 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const TS_CLIENT_ID     = 'r2lw07xM3bZ9XniMGNUMJXM7jjBOyeVW';
 const TS_CLIENT_SECRET = 'tkHnXBn9HJRbCkZaOSlJeuEsBCAzu50OE75cYI2XRJxYQ1ToLDIOjkrIE7ZigF61';
 const REDIRECT_URI     = 'https://xcmzxafoogqapakejgwf.supabase.co/functions/v1/ts-callback';
-const SAPEMA_URL       = 'https://sapema-lac.vercel.app';
+const DEFAULT_URL      = 'https://sapema-lac.vercel.app';
 
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   const code  = url.searchParams.get('code');
   const error = url.searchParams.get('error');
-  const state = url.searchParams.get('state');
+  const state = url.searchParams.get('state') || '';
+  let SAPEMA_URL = DEFAULT_URL;
+  try {
+    const u = new URL(state);
+    if (u.protocol === 'https:' && u.hostname.endsWith('.vercel.app')) SAPEMA_URL = u.origin + u.pathname;
+  } catch (_) {}
 
   // Error de autorización
   if (error) {

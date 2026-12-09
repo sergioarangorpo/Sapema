@@ -4786,7 +4786,7 @@ function invConectar(){
     + '&audience=https%3A%2F%2Fapi.tradestation.com'
     + '&redirect_uri=https%3A%2F%2Fxcmzxafoogqapakejgwf.supabase.co%2Ffunctions%2Fv1%2Fts-callback'
     + '&scope=openid%20profile%20email%20MarketData%20ReadAccount%20Trade%20offline_access'
-    + '&state=sapema_ts_auth';
+    + '&state=' + encodeURIComponent(window.location.origin + window.location.pathname);
   window.location.href = TS_AUTH_URL;
 }
 
