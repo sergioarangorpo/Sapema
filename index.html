@@ -36,6 +36,9 @@
     .section { display: none; } .section.active { display: block; }
     .inv-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
     .inv-span2 { grid-column: span 2; }
+    .inv-span3 { grid-column: 1 / -1; }
+    .tr-kpis { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
+    .tr-row:hover td { background: var(--bg-2); cursor: pointer; }
     @media (max-width: 900px) { .inv-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
     @media (max-width: 600px) { .inv-grid { grid-template-columns: minmax(0,1fr); } .inv-span2 { grid-column: auto; } }
 
@@ -271,6 +274,7 @@
     <button class="nav-btn" onclick="showSection('liquidaciones',this)"><i class="ti ti-receipt"></i> Liquidaciones</button>
     <button class="nav-btn" onclick="showSection('contabilidad',this)" id="nav-contabilidad"><i class="ti ti-report-money"></i> Contabilidad</button>
     <button class="nav-btn" onclick="showSection('inversiones',this)" id="nav-inversiones"><i class="ti ti-trending-up"></i> Inversiones</button>
+    <button class="nav-btn" onclick="showSection('trading',this)" id="nav-trading"><i class="ti ti-chart-candle"></i> Trading</button>
   </div>
 
   <!-- DASHBOARD -->
@@ -1066,6 +1070,70 @@
   </div>
   </div>
 
+  <div id="section-trading" class="section">
+  <div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+      <div>
+        <div style="font-size:14px;font-weight:600;">Diario de trading</div>
+        <div id="tr-sync-info" style="font-size:11px;color:var(--text-3);margin-top:2px;">Sin sincronizar</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+        <div style="display:flex;flex-direction:column;gap:3px;"><label style="font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;">Libro</label>
+          <select id="tr-libro" onchange="trRender()" style="font-size:12px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;"><option value="trading">Trading</option><option value="largo_plazo">Largo plazo</option><option value="todos">Todos</option></select></div>
+        <div style="display:flex;flex-direction:column;gap:3px;"><label style="font-size:10px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;">Período</label>
+          <select id="tr-periodo" onchange="trRender()" style="font-size:12px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;"><option value="0">Todo</option><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="365">Último año</option></select></div>
+        <button class="btn btn-primary btn-sm" onclick="trSincronizar(true)" id="btn-tr-sync"><i class="ti ti-refresh"></i> Sincronizar con TradeStation</button>
+      </div>
+    </div>
+    <div id="tr-msg" style="display:none;margin-bottom:12px;font-size:12px;padding:8px 12px;border-radius:var(--radius-sm);"></div>
+    <div id="tr-kpis" class="tr-kpis" style="display:none;">
+      <div style="padding:14px 18px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;">P&amp;L realizado</div><div id="tr-k-pnl" style="font-size:22px;font-weight:700;">—</div><div id="tr-k-pnl-s" style="font-size:11px;color:var(--text-3);"></div></div>
+      <div style="padding:14px 18px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;">Operaciones cerradas</div><div id="tr-k-n" style="font-size:22px;font-weight:700;">—</div><div id="tr-k-n-s" style="font-size:11px;color:var(--text-3);"></div></div>
+      <div style="padding:14px 18px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;">Tasa de acierto</div><div id="tr-k-win" style="font-size:22px;font-weight:700;">—</div><div id="tr-k-win-s" style="font-size:11px;color:var(--text-3);"></div></div>
+      <div style="padding:14px 18px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;">Profit factor</div><div id="tr-k-pf" style="font-size:22px;font-weight:700;">—</div><div id="tr-k-pf-s" style="font-size:11px;color:var(--text-3);"></div></div>
+      <div style="padding:14px 18px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;">Ganancia promedio</div><div id="tr-k-avg" style="font-size:22px;font-weight:700;">—</div><div id="tr-k-avg-s" style="font-size:11px;color:var(--text-3);"></div></div>
+      <div style="padding:14px 18px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;">Días promedio</div><div id="tr-k-dias" style="font-size:22px;font-weight:700;">—</div><div id="tr-k-dias-s" style="font-size:11px;color:var(--text-3);"></div></div>
+    </div>
+    <div id="tr-charts" class="inv-grid" style="display:none;margin-bottom:16px;">
+      <div class="inv-span2" style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">P&amp;L acumulado (USD)</div><div style="position:relative;height:230px;"><canvas id="tr-ch-cum"></canvas></div></div>
+      <div style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">P&amp;L por estrategia</div><div style="position:relative;height:230px;"><canvas id="tr-ch-est"></canvas></div></div>
+      <div class="inv-span3" style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">P&amp;L por semana</div><div style="position:relative;height:200px;"><canvas id="tr-ch-sem"></canvas></div></div>
+    </div>
+    <div id="tr-tabla-wrap" class="table-wrap" style="display:none;">
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead><tr style="background:var(--bg-2);">
+          <th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:left;">Símbolo</th><th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:left;">Tipo</th><th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:left;">Lado</th>
+          <th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:left;">Apertura</th><th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:left;">Cierre</th><th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:right;">Días</th>
+          <th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:right;">Cant.</th><th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:right;">Entrada</th><th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:right;">Salida</th>
+          <th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:right;">P&amp;L $</th><th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:right;">P&amp;L %</th><th style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border);text-align:left;">Estrategia</th>
+        </tr></thead>
+        <tbody id="tr-tabla-body"></tbody>
+      </table>
+    </div>
+    <div id="tr-estado" style="padding:32px 16px;text-align:center;">
+      <div style="font-size:14px;font-weight:600;margin-bottom:6px;">Tu diario de operaciones</div>
+      <div style="font-size:12px;color:var(--text-3);max-width:420px;margin:0 auto 16px;">Sapema trae tus ejecuciones de TradeStation, las agrupa en operaciones (de abrir a cerrar la posición) y las guarda para que tu historial siga creciendo.</div>
+      <button class="btn btn-primary btn-sm" onclick="trSincronizar(true)"><i class="ti ti-refresh"></i> Sincronizar con TradeStation</button>
+    </div>
+    <div style="font-size:10px;color:var(--text-3);margin-top:12px;">Una operación va desde que abres una posición hasta que vuelve a cero. TradeStation entrega máx. 90 días de historial por consulta: Sapema guarda lo que trae en cada sincronización. Las opciones que vencen sin valor no generan ejecución y no aparecen.</div>
+  </div>
+  </div>
+
+  <div class="modal-overlay" id="modal-trade" style="display:none;">
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-title" id="mt-titulo">Operación</div>
+      <div id="mt-resumen" style="font-size:12px;color:var(--text-3);margin:4px 0 14px;"></div>
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div><label style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;display:block;margin-bottom:4px;">Estrategia</label><input id="mt-estrategia" list="mt-estrategias" placeholder="Ej: swing, ruptura, reversión…" style="width:100%;font-size:12px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;"><datalist id="mt-estrategias"></datalist></div>
+        <div><label style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;display:block;margin-bottom:4px;">Tesis (por qué entré)</label><textarea id="mt-tesis" rows="3" style="width:100%;font-size:12px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;resize:vertical;"></textarea></div>
+        <div><label style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;display:block;margin-bottom:4px;">Aprendizaje (qué sacó de esta operación)</label><textarea id="mt-aprendizaje" rows="3" style="width:100%;font-size:12px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;resize:vertical;"></textarea></div>
+        <div><label style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;display:block;margin-bottom:4px;">Libro</label><select id="mt-libro" style="width:100%;font-size:12px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;"><option value="trading">Trading</option><option value="largo_plazo">Largo plazo</option></select></div>
+      </div>
+      <div id="mt-msg" style="display:none;margin-top:10px;font-size:12px;color:var(--red);"></div>
+      <div style="display:flex;gap:8px;margin-top:18px;"><button class="btn btn-primary" onclick="trGuardarNota()"><i class="ti ti-check"></i> Guardar</button><button class="btn btn-secondary" onclick="trCerrarModal()">Cancelar</button></div>
+    </div>
+  </div>
+
   <div id="section-contabilidad" class="section">
   <div class="card">
 
@@ -1185,6 +1253,7 @@ const SUPA_URL='https://xcmzxafoogqapakejgwf.supabase.co';
 const SUPA_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhjbXp4YWZvb2dxYXBha2VqZ3dmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk0NjcyMzMsImV4cCI6MjA5NTA0MzIzM30.rw9hBHhP2UoSaraRzI5So51Q-DqUGi2mVCaYIy5-6Vs';
 
 // ── ROLES ────────────────────────────────────────────────────────────────────
+const INV_EMAILS=['sergioarangorpo@gmail.com'];
 const ROLES={
   'sergioarangorpo@gmail.com':    {nombre:'Sergio Arango',    rol:'admin', props:['GO','M1','L3','H4']},
   'mariajaramillo3@hotmail.com':  {nombre:'María Adelaida',   rol:'admin', props:['GO','M1','L3','H4']},
@@ -1257,6 +1326,9 @@ function applyRoleUI(){
   if(btnSocios)btnSocios.style.display=esAdmin?'':'none';
   const btnNaioNav=document.getElementById('nav-naio');if(btnNaioNav)btnNaioNav.style.display=esAdmin?'':'none';
   const esContadora=currentUser.rol==='contadora';
+  // Inversiones y Trading: solo el titular
+  const _invOk=INV_EMAILS.includes((currentUser.email||'').toLowerCase());
+  ['nav-inversiones','nav-trading'].forEach(i=>{const b=document.getElementById(i);if(b)b.style.display=_invOk?'':'none';});
   const btnCont=document.getElementById('nav-contabilidad');
   if(btnCont)btnCont.style.display=(esAdmin||esContadora)?'':'none';
   // Contadora solo ve Contabilidad — ocultar todo lo demás
@@ -1351,6 +1423,7 @@ function showSection(id,btn){
   if(id==='naio')renderNaio();
   if(id==='contabilidad')renderContabilidad();
   if(id==='inversiones')renderInversiones();
+  if(id==='trading')renderTrading();
   if(id==='reservas'){setTimeout(actualizarRcResumen,100);}
 }
 
@@ -5151,6 +5224,226 @@ async function invRenderCharts(rows,total){
   invRenderPnl(rows);
   await invSnapshot(rows);
   await invCargarHistorico();
+}
+
+
+// ── Trading: diario de operaciones ───────────────────────────────────────────
+const TR_MULT_FUT={ES:50,MES:5,NQ:20,MNQ:2,YM:5,MYM:0.5,RTY:50,M2K:5,CL:1000,MCL:100,GC:100,MGC:10,SI:5000,NG:10000,ZB:1000,ZN:1000,ZC:50,ZS:50,ZW:50,'6E':125000,BTC:5,MBT:0.1};
+const TR_LARGO=['NU','NKE','IBIT'];
+let _trFills=[], _trNotas={}, _trCiclos=[], _trSyncTs=0, _trCh={}, _trClaveActual=null;
+
+function trTipo(a){ a=(a||'').toUpperCase(); if(a.includes('OPTION')) return a.includes('FUTURE')?'Opción fut.':'Opción'; if(a.includes('FUTURE')) return 'Futuro'; return 'Acción/ETF'; }
+function trMult(f){
+  const a=(f.tipo_activo||'').toUpperCase();
+  if(a==='STOCKOPTION'||a==='INDEXOPTION') return 100;
+  if(a==='FUTURE'){ const root=String(f.simbolo||'').replace(/^@/,'').replace(/[FGHJKMNQUVXZ]\d{2,4}$/,''); return TR_MULT_FUT[root]||1; }
+  return 1;
+}
+
+// Convierte órdenes de TradeStation en ejecuciones (una por pata ejecutada)
+function trParseOrders(orders){
+  const out=[];
+  (orders||[]).forEach(o=>{
+    const legs=o.Legs||[]; const hora=o.ClosedDateTime||o.OpenedDateTime||null;
+    legs.forEach((l,i)=>{
+      const q=parseFloat(l.ExecQuantity); if(!(q>0)) return;
+      const bs=String(l.BuyOrSell||'').toUpperCase();
+      const lado=bs.startsWith('BUY')?'BUY':bs.startsWith('SELL')?'SELL':null; if(!lado||!l.Symbol) return;
+      const precio=parseFloat(l.ExecutionPrice)||parseFloat(o.FilledPrice)||0;
+      out.push({id:`${o.OrderID}#${i}`,order_id:String(o.OrderID),cuenta:o.AccountID||null,cerrada:hora,simbolo:l.Symbol,lado,
+        tipo_activo:l.AssetType||null,cantidad:q,precio,comision:i===0?(parseFloat(o.CommissionFee)||0):0,raw:i===0?o:null});
+    });
+  });
+  return out;
+}
+
+// Agrupa ejecuciones en operaciones: de posición 0 a posición 0 (soporta largas, cortas, escalonadas y cruces)
+function trCiclos(fills){
+  const porSim={}; fills.forEach(f=>{ (porSim[f.simbolo]=porSim[f.simbolo]||[]).push(f); });
+  const ciclos=[];
+  Object.keys(porSim).forEach(sim=>{
+    const arr=porSim[sim].slice().sort((a,b)=>new Date(a.cerrada)-new Date(b.cerrada)||String(a.id).localeCompare(String(b.id)));
+    const mult=trMult(arr[0]); let pos=0, cur=null;
+    const nuevo=f=>({simbolo:sim,tipo:trTipo(f.tipo_activo),mult,fills:[],apertura:f.cerrada,cierre:null,dir:0,entQty:0,entVal:0,salQty:0,salVal:0,comision:0,cash:0,estado:'Abierta'});
+    arr.forEach(f=>{
+      let q=(f.lado==='BUY'?1:-1)*f.cantidad; const q0=Math.abs(q), com=parseFloat(f.comision)||0, px=parseFloat(f.precio)||0;
+      while(Math.abs(q)>1e-9){
+        if(!cur){ cur=nuevo(f); cur.dir=Math.sign(q); }
+        let parte=q;
+        if(pos!==0 && Math.sign(q)!==Math.sign(pos) && Math.abs(q)>Math.abs(pos)) parte=-pos;
+        cur.fills.push({...f,cantidad:Math.abs(parte),lado:parte>0?'BUY':'SELL'});
+        cur.comision+=com*Math.abs(parte)/q0; cur.cash+=-parte*px*mult;
+        if(Math.sign(parte)===cur.dir){ cur.entQty+=Math.abs(parte); cur.entVal+=Math.abs(parte)*px; }
+        else { cur.salQty+=Math.abs(parte); cur.salVal+=Math.abs(parte)*px; }
+        pos+=parte; q-=parte;
+        if(Math.abs(pos)<1e-9){ pos=0; cur.estado='Cerrada'; cur.cierre=f.cerrada; ciclos.push(cur); cur=null; }
+      }
+    });
+    if(cur){ cur.posActual=pos; ciclos.push(cur); }
+  });
+  ciclos.forEach(c=>{
+    c.entradaPx=c.entQty?c.entVal/c.entQty:0; c.salidaPx=c.salQty?c.salVal/c.salQty:null; c.qty=c.entQty;
+    const cerrada=c.estado==='Cerrada';
+    c.pnl=cerrada?c.cash-c.comision:null;
+    const base=c.entVal*c.mult; c.pct=(cerrada&&base>0)?c.pnl/base*100:null;
+    c.dias=cerrada?Math.max(0,(new Date(c.cierre)-new Date(c.apertura))/86400000):null;
+    c.clave=c.simbolo+'|'+c.apertura; c.lado=c.dir>0?'Larga':'Corta';
+  });
+  return ciclos.sort((a,b)=>new Date(b.apertura)-new Date(a.apertura));
+}
+
+function trStats(cs){
+  const sum=a=>a.reduce((s,c)=>s+c.pnl,0);
+  const w=cs.filter(c=>c.pnl>0), l=cs.filter(c=>c.pnl<0), gw=sum(w), gl=-sum(l);
+  return {n:cs.length,pnl:sum(cs),win:cs.length?w.length/cs.length*100:0,pf:gl>0?gw/gl:null,
+    avgW:w.length?gw/w.length:0,avgL:l.length?-gl/l.length:0,
+    dias:cs.length?cs.reduce((s,c)=>s+c.dias,0)/cs.length:0,nW:w.length,nL:l.length};
+}
+
+function trLibroDe(c){ const n=_trNotas[c.clave]; return (n&&n.libro)||(TR_LARGO.includes(c.simbolo)?'largo_plazo':'trading'); }
+function trMsg(txt,tipo){ const el=document.getElementById('tr-msg'); if(!el) return; if(!txt){ el.style.display='none'; return; }
+  const col=tipo==='err'?['rgba(239,68,68,.1)','var(--red)']:tipo==='ok'?['rgba(34,197,94,.1)','#22c55e']:['var(--bg-2)','var(--text-2)'];
+  el.style.cssText=`display:block;margin-bottom:12px;font-size:12px;padding:8px 12px;border-radius:var(--radius-sm);background:${col[0]};color:${col[1]};`; el.textContent=txt; }
+
+async function trCargarDB(){
+  const fills=[]; let off=0;
+  for(let i=0;i<30;i++){
+    const r=await supaFetch(`/rest/v1/ts_fills?select=id,order_id,cerrada,simbolo,lado,tipo_activo,cantidad,precio,comision&order=cerrada.asc&limit=1000&offset=${off}`);
+    if(!r||!r.length) break; fills.push(...r); if(r.length<1000) break; off+=1000;
+  }
+  _trFills=fills;
+  const notas=await supaFetch('/rest/v1/ts_notas?select=*&limit=1000'); _trNotas={}; (notas||[]).forEach(n=>_trNotas[n.clave]=n);
+  _trCiclos=trCiclos(_trFills);
+}
+
+async function trSincronizar(manual){
+  const btn=document.getElementById('btn-tr-sync');
+  if(btn){ btn.disabled=true; btn.innerHTML='<i class="ti ti-loader"></i> Sincronizando...'; }
+  try{
+    const ok=await invCargarToken();
+    if(!ok) throw new Error('TradeStation no está conectado. Conéctalo primero desde la pestaña Inversiones.');
+    const cuentas=await tsFetch('/v3/brokerage/accounts');
+    const ids=(cuentas.Accounts||[]).map(a=>a.AccountID).join(',');
+    if(!ids) throw new Error('No encontré cuentas en TradeStation.');
+    const desde=new Date(Date.now()-89*86400000).toLocaleDateString('en-CA');
+    let orders=[], token=null, guard=0;
+    do{
+      const r=await tsFetch(`/v3/brokerage/accounts/${ids}/historicalorders?since=${desde}`+(token?`&nextToken=${encodeURIComponent(token)}`:''));
+      orders=orders.concat(r.Orders||[]); token=r.NextToken||null;
+    }while(token&&++guard<20);
+    try{ const hoy=await tsFetch(`/v3/brokerage/accounts/${ids}/orders`); const vistos=new Set(orders.map(o=>String(o.OrderID)));
+      (hoy.Orders||[]).forEach(o=>{ if(!vistos.has(String(o.OrderID))) orders.push(o); }); }catch(e){ console.warn('Órdenes de hoy:',e.message); }
+    const fills=trParseOrders(orders);
+    for(let i=0;i<fills.length;i+=200){
+      await supaFetch('/rest/v1/ts_fills?on_conflict=id',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(fills.slice(i,i+200))});
+    }
+    _trSyncTs=Date.now();
+    await trCargarDB(); trRender();
+    document.getElementById('tr-sync-info').textContent='Sincronizado: '+new Date().toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'})+' · '+_trFills.length+' ejecuciones guardadas';
+    if(orders.length&&!fills.length) trMsg('TradeStation devolvió '+orders.length+' órdenes pero ninguna con ejecuciones que pueda leer. Avísale a Claude para ajustar el lector.','err');
+    else if(manual) trMsg(fills.length?('Listo: '+fills.length+' ejecuciones leídas de '+orders.length+' órdenes.'):'No hay órdenes ejecutadas en los últimos 90 días.', fills.length?'ok':'');
+  }catch(e){ trMsg('Error al sincronizar: '+e.message,'err'); }
+  finally{ if(btn){ btn.disabled=false; btn.innerHTML='<i class="ti ti-refresh"></i> Sincronizar con TradeStation'; } }
+}
+
+function trFiltrados(){
+  const libro=document.getElementById('tr-libro').value, dias=parseInt(document.getElementById('tr-periodo').value)||0;
+  const desde=dias?Date.now()-dias*86400000:0;
+  return _trCiclos.filter(c=>(libro==='todos'||trLibroDe(c)===libro)&&(!desde||new Date(c.apertura)>=desde));
+}
+
+function trLunes(d){ const x=new Date(d); x.setDate(x.getDate()-((x.getDay()+6)%7)); return x.toLocaleDateString('en-CA'); }
+const trUsd=(v,dec=2)=>(v<0?'-':'')+'$'+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec});
+const trFecha=d=>d?new Date(d).toLocaleDateString('es-CO',{day:'2-digit',month:'short',year:'2-digit'}):'—';
+const trColor=v=>v>0?'#22c55e':v<0?'var(--red)':'var(--text)';
+
+function trChart(id,tipo,labels,datasets,opts){
+  const cv=document.getElementById(id); if(!cv) return;
+  if(_trCh[id]){ _trCh[id].destroy(); }
+  _trCh[id]=new Chart(cv.getContext('2d'),{type:tipo,data:{labels,datasets},options:Object.assign({responsive:true,maintainAspectRatio:false},opts)});
+}
+
+function trRender(){
+  const todos=trFiltrados(), cerradas=todos.filter(c=>c.estado==='Cerrada'), st=trStats(cerradas);
+  const hayDatos=_trFills.length>0;
+  document.getElementById('tr-estado').style.display=hayDatos?'none':'block';
+  ['tr-kpis'].forEach(i=>document.getElementById(i).style.display=hayDatos?'grid':'none');
+  document.getElementById('tr-charts').style.display=hayDatos?'grid':'none';
+  document.getElementById('tr-tabla-wrap').style.display=hayDatos?'block':'none';
+  if(!hayDatos) return;
+
+  const set=(id,v,s,col)=>{ const e=document.getElementById(id); e.textContent=v; if(col!==undefined) e.style.color=col; const x=document.getElementById(id+'-s'); if(x) x.textContent=s||''; };
+  set('tr-k-pnl',(st.pnl>0?'+':'')+trUsd(st.pnl),'después de comisiones',cerradas.length?trColor(st.pnl):'var(--text)');
+  set('tr-k-n',String(st.n),todos.length-cerradas.length+' abiertas');
+  set('tr-k-win',cerradas.length?st.win.toFixed(0)+'%':'—',st.nW+' ganadoras · '+st.nL+' perdedoras');
+  set('tr-k-pf',st.pf!=null?st.pf.toFixed(2):'—','ganancias ÷ pérdidas');
+  set('tr-k-avg',cerradas.length?'+'+trUsd(st.avgW,0):'—',cerradas.length?'pérdida prom. '+trUsd(st.avgL,0):'por operación');
+  set('tr-k-dias',cerradas.length?st.dias.toFixed(1):'—','en posición');
+
+  // Curva acumulada
+  const ord=cerradas.slice().sort((a,b)=>new Date(a.cierre)-new Date(b.cierre)); let acc=0;
+  const cum=ord.map(c=>Math.round((acc+=c.pnl)*100)/100);
+  trChart('tr-ch-cum','line',ord.map(c=>trFecha(c.cierre)),[{label:'P&L acumulado',data:cum,borderColor:'#1A5276',backgroundColor:'rgba(26,82,118,.10)',fill:true,tension:.25,borderWidth:2,pointRadius:ord.length<25?3:0}],
+    {plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+trUsd(c.raw)}}},scales:{x:{grid:{display:false},ticks:{font:{size:10},maxTicksLimit:8}},y:{grid:{color:'#F0EDE8'},ticks:{font:{size:10},callback:v=>trUsd(v,0)}}}});
+
+  // Por estrategia
+  const porE={}; cerradas.forEach(c=>{ const e=(_trNotas[c.clave]&&_trNotas[c.clave].estrategia)||'Sin etiqueta'; porE[e]=(porE[e]||0)+c.pnl; });
+  const ek=Object.keys(porE).sort((a,b)=>porE[b]-porE[a]);
+  trChart('tr-ch-est','bar',ek,[{data:ek.map(k=>Math.round(porE[k]*100)/100),backgroundColor:ek.map(k=>porE[k]>=0?'#22c55e':'#C0392B'),borderRadius:3}],
+    {indexAxis:'y',plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+trUsd(c.raw)}}},scales:{x:{grid:{color:'#F0EDE8'},ticks:{font:{size:10},maxTicksLimit:5,callback:v=>trUsd(v,0)}},y:{grid:{display:false},ticks:{font:{size:11}}}}});
+
+  // Por semana
+  const porS={}; cerradas.forEach(c=>{ const k=trLunes(c.cierre); porS[k]=(porS[k]||0)+c.pnl; });
+  const sk=Object.keys(porS).sort();
+  trChart('tr-ch-sem','bar',sk.map(k=>'Sem. '+new Date(k+'T12:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'short'})),[{data:sk.map(k=>Math.round(porS[k]*100)/100),backgroundColor:sk.map(k=>porS[k]>=0?'#22c55e':'#C0392B'),borderRadius:3}],
+    {plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+trUsd(c.raw)}}},scales:{x:{grid:{display:false},ticks:{font:{size:10}}},y:{grid:{color:'#F0EDE8'},ticks:{font:{size:10},callback:v=>trUsd(v,0)}}}});
+
+  // Tabla
+  const td='padding:10px 14px;border-bottom:1px solid var(--border);';
+  document.getElementById('tr-tabla-body').innerHTML=todos.length?todos.map(c=>{
+    const est=(_trNotas[c.clave]&&_trNotas[c.clave].estrategia)||'';
+    const cerr=c.estado==='Cerrada';
+    return `<tr class="tr-row" onclick="trAbrirModal('${c.clave.replace(/'/g,"\\'")}')">
+      <td style="${td}font-weight:600;">${c.simbolo}</td><td style="${td}">${c.tipo}</td><td style="${td}">${c.lado}</td>
+      <td style="${td}">${trFecha(c.apertura)}</td><td style="${td}">${cerr?trFecha(c.cierre):'<span style="color:#f59e0b;font-weight:600;">Abierta</span>'}</td>
+      <td style="${td}text-align:right;">${cerr?c.dias.toFixed(1):'—'}</td><td style="${td}text-align:right;">${cerr?c.qty:(c.posActual!=null?Math.abs(c.posActual)+' de '+c.qty:c.qty)}</td>
+      <td style="${td}text-align:right;">${trUsd(c.entradaPx)}</td><td style="${td}text-align:right;">${c.salidaPx!=null?trUsd(c.salidaPx):'—'}</td>
+      <td style="${td}text-align:right;font-weight:600;color:${trColor(c.pnl)};">${cerr?(c.pnl>0?'+':'')+trUsd(c.pnl):'—'}</td>
+      <td style="${td}text-align:right;color:${trColor(c.pnl)};">${cerr&&c.pct!=null?(c.pct>0?'+':'')+c.pct.toFixed(1)+'%':'—'}</td>
+      <td style="${td}color:var(--text-2);">${est||'<span style="color:var(--text-3);">+ etiquetar</span>'}</td></tr>`;
+  }).join(''):`<tr><td colspan="12" style="padding:24px;text-align:center;color:var(--text-3);font-size:12px;">No hay operaciones en este libro y período.</td></tr>`;
+}
+
+function trAbrirModal(clave){
+  const c=_trCiclos.find(x=>x.clave===clave); if(!c) return;
+  _trClaveActual=clave; const n=_trNotas[clave]||{};
+  document.getElementById('mt-titulo').textContent=c.simbolo+' · '+c.lado;
+  document.getElementById('mt-resumen').textContent=trFecha(c.apertura)+(c.cierre?' → '+trFecha(c.cierre):' → abierta')+' · '+c.qty+' @ '+trUsd(c.entradaPx)+(c.pnl!=null?' · P&L '+(c.pnl>0?'+':'')+trUsd(c.pnl):'');
+  document.getElementById('mt-estrategia').value=n.estrategia||'';
+  document.getElementById('mt-tesis').value=n.tesis||'';
+  document.getElementById('mt-aprendizaje').value=n.aprendizaje||'';
+  document.getElementById('mt-libro').value=trLibroDe(c);
+  const ests=[...new Set(Object.values(_trNotas).map(x=>x.estrategia).filter(Boolean))];
+  document.getElementById('mt-estrategias').innerHTML=ests.map(e=>`<option value="${e.replace(/"/g,'&quot;')}">`).join('');
+  document.getElementById('mt-msg').style.display='none';
+  document.getElementById('modal-trade').style.display='flex';
+}
+function trCerrarModal(){ document.getElementById('modal-trade').style.display='none'; }
+
+async function trGuardarNota(){
+  const row={clave:_trClaveActual,estrategia:document.getElementById('mt-estrategia').value.trim()||null,tesis:document.getElementById('mt-tesis').value.trim()||null,
+    aprendizaje:document.getElementById('mt-aprendizaje').value.trim()||null,libro:document.getElementById('mt-libro').value,updated_at:new Date().toISOString()};
+  try{
+    await supaFetch('/rest/v1/ts_notas?on_conflict=clave',{method:'POST',headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(row)});
+    _trNotas[row.clave]=row; trCerrarModal(); trRender();
+  }catch(e){ const m=document.getElementById('mt-msg'); m.textContent='Error: '+e.message; m.style.display='block'; }
+}
+
+async function renderTrading(){
+  try{ await trCargarDB(); }catch(e){ trMsg('No pude leer el historial guardado: '+e.message,'err'); }
+  trRender();
+  if(_trFills.length){ const u=_trFills.reduce((m,f)=>f.cerrada>m?f.cerrada:m,''); document.getElementById('tr-sync-info').textContent=_trFills.length+' ejecuciones guardadas · última: '+trFecha(u); }
+  if(Date.now()-_trSyncTs>1800000) trSincronizar(false);   // sincroniza solo al entrar (máx. cada 30 min)
 }
 
 async function invRefrescar(){
