@@ -34,6 +34,11 @@
     .nav-btn:hover { background: var(--bg); color: var(--text); }
     .nav-btn.active { background: var(--text); color: #fff; }
     .section { display: none; } .section.active { display: block; }
+    .inv-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+    .inv-span2 { grid-column: span 2; }
+    @media (max-width: 900px) { .inv-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+    @media (max-width: 600px) { .inv-grid { grid-template-columns: minmax(0,1fr); } .inv-span2 { grid-column: auto; } }
+
     .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
     .metric { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
     .metric-label { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
@@ -1000,6 +1005,37 @@
         <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;">Posiciones</div>
         <div id="inv-kpi-pos" style="font-size:22px;font-weight:700;">—</div>
         <div style="font-size:11px;color:var(--text-3);">activos</div>
+      </div>
+    </div>
+
+    <!-- Gráficas -->
+    <div id="inv-charts" class="inv-grid" style="display:none;margin-bottom:16px;">
+      <div style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);">
+        <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">Concentración por posición</div>
+        <div style="position:relative;height:230px;"><canvas id="inv-ch-pos"></canvas></div>
+      </div>
+      <div style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);">
+        <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">Acción individual vs ETF</div>
+        <div style="position:relative;height:230px;"><canvas id="inv-ch-tipo"></canvas></div>
+      </div>
+      <div style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+          <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;margin-bottom:0;">Peso vs límite de concentración</div>
+          <label style="font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:4px;">Límite
+            <input id="inv-limite-input" type="number" min="5" max="100" step="5" value="30" onchange="invSetLimite(this.value)" style="width:54px;font-size:12px;padding:3px 6px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);font-family:'DM Sans',sans-serif;text-align:right;">%
+          </label>
+        </div>
+        <div id="inv-limites"></div>
+        <div style="font-size:10px;color:var(--text-3);margin-top:6px;">Barra llena = 100% del límite por posición. <span style="color:#22c55e;">●</span> &lt;70% · <span style="color:#f59e0b;">●</span> 70–100% · <span style="color:#C0392B;">●</span> sobre el límite</div>
+      </div>
+      <div style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);">
+        <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">P&amp;L por posición (USD)</div>
+        <div style="position:relative;height:230px;"><canvas id="inv-ch-pnl"></canvas></div>
+      </div>
+      <div class="inv-span2" style="padding:14px 18px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-2);">
+        <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px;">Evolución del portafolio — valor vs costo</div>
+        <div style="position:relative;height:240px;"><canvas id="inv-ch-hist"></canvas></div>
+        <div id="inv-hist-nota" style="font-size:11px;color:var(--text-3);margin-top:6px;"></div>
       </div>
     </div>
 
@@ -4943,6 +4979,7 @@ async function invRenderPortafolio(){
 
     document.getElementById('inv-tabla-wrap').style.display='block';
     estadoEl.style.display='none';
+    invRenderCharts(rows,totalMercado);
 
     // 7. Mostrar controles
     document.getElementById('btn-inv-conectar').style.display='none';
@@ -4964,6 +5001,156 @@ async function invRenderPortafolio(){
       <button class="btn btn-secondary" onclick="invCargarYRender()"><i class="ti ti-refresh"></i> Reintentar</button>
     `;
   }
+}
+
+
+// ── Gráficas del portafolio ──────────────────────────────────────────────────
+const INV_META={NU:{tipo:'Acción individual',exp:'Fintech LatAm'},NKE:{tipo:'Acción individual',exp:'Consumo global'},IBIT:{tipo:'ETF',exp:'Bitcoin'}};
+const INV_PALETA=['#1A5276','#7D3C98','#D35400','#1E8449','#B7950B','#C0392B','#5D6D7E','#148F77','#6C3483','#2874A6'];
+let _invCh={}, _invSnapTs=0, _invHistTs=0;
+
+function invMeta(t){ return INV_META[t]||{tipo:'Sin clasificar',exp:'Sin clasificar'}; }
+function invColor(t,todos){ const i=[...todos].sort().indexOf(t); return INV_PALETA[(i<0?0:i)%INV_PALETA.length]; }
+function invGetLimite(){ try{ const v=parseFloat(localStorage.getItem('inv_limite')); return v>0?v:30; }catch(e){ return 30; } }
+function invSetLimite(v){ v=parseFloat(v); if(!(v>0)) return; try{ localStorage.setItem('inv_limite',String(v)); }catch(e){} if(window._invUltimasFilas) invRenderLimites(window._invUltimasFilas, window._invUltimoTotal); }
+function invHoy(){ return new Date().toLocaleDateString('en-CA',{timeZone:'America/Bogota'}); }
+
+const invCentroPlugin={id:'invCentro',afterDraw(ch,_a,o){
+  if(!o||!o.texto) return;
+  const a=ch.chartArea, x=(a.left+a.right)/2, y=(a.top+a.bottom)/2, c=ch.ctx;
+  c.save(); c.textAlign='center'; c.textBaseline='middle';
+  c.fillStyle='#1A1815'; c.font="700 17px 'DM Sans',sans-serif"; c.fillText(o.texto,x,y-7);
+  c.fillStyle='#9E9A94'; c.font="400 10px 'DM Sans',sans-serif"; c.fillText(o.sub||'',x,y+10);
+  c.restore();
+}};
+
+function invDona(id,labels,data,colors,texto,sub){
+  const total=data.reduce((a,b)=>a+b,0)||1;
+  const labs=labels.map((l,i)=>`${l} · ${(data[i]/total*100).toFixed(1)}%`);
+  const cv=document.getElementById(id); if(!cv) return;
+  if(_invCh[id]){
+    const ch=_invCh[id]; ch.data.labels=labs; ch.data.datasets[0].data=data; ch.data.datasets[0].backgroundColor=colors;
+    ch.options.plugins.invCentro={texto,sub}; ch.update('none'); return;
+  }
+  _invCh[id]=new Chart(cv.getContext('2d'),{
+    type:'doughnut',
+    data:{labels:labs,datasets:[{data,backgroundColor:colors,borderColor:'#fff',borderWidth:2,hoverOffset:4}]},
+    options:{responsive:true,maintainAspectRatio:false,cutout:'62%',
+      plugins:{
+        legend:{position:'bottom',labels:{font:{size:11},boxWidth:10,padding:10}},
+        tooltip:{callbacks:{label:c=>' '+invFmt(c.raw,0)}},
+        invCentro:{texto,sub}
+      }},
+    plugins:[invCentroPlugin]
+  });
+}
+
+function invRenderLimites(rows,total){
+  const lim=invGetLimite();
+  const inp=document.getElementById('inv-limite-input'); if(inp) inp.value=lim;
+  const el=document.getElementById('inv-limites'); if(!el) return;
+  el.innerHTML=[...rows].sort((a,b)=>b.valor-a.valor).map(r=>{
+    const peso=total>0?r.valor/total*100:0, uso=peso/lim*100;
+    const col=uso>100?'#C0392B':uso>=70?'#f59e0b':'#22c55e';
+    return `<div style="margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:12px;margin-bottom:4px;">
+        <span><strong>${r.ticker}</strong> <span style="color:var(--text-3);">· ${invMeta(r.ticker).exp}</span></span>
+        <span style="font-weight:600;color:${col};">${peso.toFixed(1)}% <span style="font-weight:400;color:var(--text-3);">· ${uso.toFixed(0)}% del límite</span></span>
+      </div>
+      <div style="height:8px;background:var(--border-light);border-radius:4px;overflow:hidden;">
+        <div style="width:${Math.min(100,uso)}%;height:100%;background:${col};border-radius:4px;"></div>
+      </div></div>`;
+  }).join('');
+}
+
+const invValorBarrasPlugin={id:'invValorBarras',afterDatasetsDraw(ch){
+  const c=ch.ctx; c.save(); c.font="600 11px 'DM Sans',sans-serif"; c.textBaseline='middle';
+  ch.getDatasetMeta(0).data.forEach((b,i)=>{
+    const v=ch.data.datasets[0].data[i]; const txt=(v>=0?'+':'-')+'$'+Math.abs(v).toLocaleString('en-US',{maximumFractionDigits:0});
+    c.fillStyle=v>=0?'#22c55e':'#C0392B';
+    if(v>=0){ c.textAlign='left'; c.fillText(txt,b.x+6,b.y); } else { c.textAlign='right'; c.fillText(txt,b.x-6,b.y); }
+  }); c.restore();
+}};
+
+function invRenderPnl(rows){
+  const cv=document.getElementById('inv-ch-pnl'); if(!cv) return;
+  const d=[...rows].sort((a,b)=>a.pnlAbs-b.pnlAbs);
+  const labels=d.map(r=>r.ticker), data=d.map(r=>Math.round(r.pnlAbs*100)/100);
+  const colors=data.map(v=>v>=0?'#22c55e':'#C0392B');
+  if(_invCh.pnl){ const ch=_invCh.pnl; ch.data.labels=labels; ch.data.datasets[0].data=data; ch.data.datasets[0].backgroundColor=colors; ch.update('none'); return; }
+  _invCh.pnl=new Chart(cv.getContext('2d'),{
+    type:'bar',
+    data:{labels,datasets:[{data,backgroundColor:colors,borderRadius:3,barThickness:26}]},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+(c.raw>=0?'+':'')+invFmt(c.raw)}}},
+      scales:{
+        x:{grace:'30%',grid:{color:'#F0EDE8'},ticks:{font:{size:10},maxTicksLimit:5,callback:v=>(v<0?'-':'')+'$'+Math.abs(v).toLocaleString('en-US')}},
+        y:{grid:{display:false},ticks:{font:{size:12,weight:'600'}}}
+      }},
+    plugins:[invValorBarrasPlugin]
+  });
+}
+
+function invRenderHist(pts){
+  const cv=document.getElementById('inv-ch-hist'); if(!cv) return;
+  const nota=document.getElementById('inv-hist-nota');
+  const labels=pts.map(p=>new Date(p.fecha+'T12:00:00').toLocaleDateString('es-CO',{day:'2-digit',month:'short'}));
+  const valor=pts.map(p=>Math.round(parseFloat(p.valor)*100)/100), costo=pts.map(p=>Math.round(parseFloat(p.costo)*100)/100);
+  const r=pts.length===1?5:2;
+  if(nota) nota.textContent=pts.length<2
+    ? 'Sapema guarda una foto diaria de tus posiciones: la línea se va construyendo desde hoy, cada día que abras Inversiones.'
+    : pts.length+' días de historia registrados desde '+labels[0]+'.';
+  if(_invCh.hist){ const ch=_invCh.hist; ch.data.labels=labels; ch.data.datasets[0].data=valor; ch.data.datasets[1].data=costo; ch.data.datasets[0].pointRadius=r; ch.data.datasets[1].pointRadius=r; ch.update('none'); return; }
+  _invCh.hist=new Chart(cv.getContext('2d'),{
+    type:'line',
+    data:{labels,datasets:[
+      {label:'Valor de mercado',data:valor,borderColor:'#1A5276',backgroundColor:'rgba(26,82,118,.10)',fill:true,tension:.25,pointRadius:r,borderWidth:2},
+      {label:'Costo total',data:costo,borderColor:'#9E9A94',borderDash:[5,4],fill:false,tension:.25,pointRadius:r,borderWidth:1.5}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{legend:{position:'bottom',labels:{font:{size:11},boxWidth:12}},tooltip:{callbacks:{label:c=>' '+c.dataset.label+': '+invFmt(c.raw)}}},
+      scales:{x:{grid:{display:false},ticks:{font:{size:10}}},y:{grid:{color:'#F0EDE8'},ticks:{font:{size:10},callback:v=>'$'+Number(v).toLocaleString('en-US')}}}}
+  });
+}
+
+async function invSnapshot(rows){
+  if(Date.now()-_invSnapTs<600000) return;   // máx. una foto cada 10 min
+  _invSnapTs=Date.now();
+  const fecha=invHoy();
+  try{
+    await supaFetch('/rest/v1/ts_posiciones?on_conflict=fecha,ticker',{
+      method:'POST',
+      headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},
+      body:JSON.stringify(rows.map(r=>({fecha,ticker:r.ticker,cantidad:r.qty,precio_costo:r.costo,precio_actual:r.actual,valor_mercado:r.valor,pnl_total:r.pnlAbs,pnl_pct:r.pnlPct,moneda:'USD'})))
+    });
+    _invHistTs=0;
+  }catch(e){ console.warn('Snapshot portafolio:',e.message); }
+}
+
+async function invCargarHistorico(){
+  if(Date.now()-_invHistTs<300000) return;
+  _invHistTs=Date.now();
+  try{
+    const pts=await supaFetch('/rest/v1/ts_portafolio_diario?select=fecha,valor,costo&order=fecha.asc&limit=1000');
+    if(pts&&pts.length) invRenderHist(pts);
+  }catch(e){ console.warn('Histórico portafolio:',e.message); }
+}
+
+async function invRenderCharts(rows,total){
+  const wrap=document.getElementById('inv-charts'); if(!wrap||!rows.length) return;
+  wrap.style.display='grid';
+  window._invUltimasFilas=rows; window._invUltimoTotal=total;
+  const todos=rows.map(r=>r.ticker);
+  const ord=[...rows].sort((a,b)=>b.valor-a.valor);
+  invDona('inv-ch-pos',ord.map(r=>r.ticker),ord.map(r=>Math.round(r.valor*100)/100),ord.map(r=>invColor(r.ticker,todos)),invFmt(total,0),'valor total');
+  const porTipo={}; rows.forEach(r=>{ const t=invMeta(r.ticker).tipo; porTipo[t]=(porTipo[t]||0)+r.valor; });
+  const tk=Object.keys(porTipo).sort((a,b)=>porTipo[b]-porTipo[a]);
+  const colTipo={'Acción individual':'#7D3C98','ETF':'#1E8449','Sin clasificar':'#9E9A94'};
+  invDona('inv-ch-tipo',tk,tk.map(t=>Math.round(porTipo[t]*100)/100),tk.map(t=>colTipo[t]||'#5D6D7E'),rows.length+' posiciones','en cartera');
+  invRenderLimites(rows,total);
+  invRenderPnl(rows);
+  await invSnapshot(rows);
+  await invCargarHistorico();
 }
 
 async function invRefrescar(){
